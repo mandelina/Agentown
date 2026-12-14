@@ -1,0 +1,35 @@
+# Local builds and release archives
+*.exe
+*.app/
+*.zip
+*.test
+*.out
+/bin/
+/build/
+/dist/
+/office
+/BabyOffice
+/OfficeChat
+# Local credentials, session data, and test artifacts
+.env
+.env.*
+!.env.example
+.codex/
+BabyOfficeLocal/
+prefs.json
+messages/
+handled/
+*.jsonl
+*.sqlite*
+*.log
+*.pem
+*.key
+# Dependencies and workstation files
+node_modules/
+__pycache__/
+.venv/
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
