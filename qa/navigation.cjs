@@ -20,7 +20,7 @@ fs.writeFileSync(
 const idx = path.join(root, "session_index.jsonl");
 fs.writeFileSync(idx, JSON.stringify({ id, thread_name: "검색 UI 수정" }));
 const host = cp.spawn(process.argv[2] || "./office-auto", [], {
-  env: { ...process.env, CODEX_HOME: root, XDG_CONFIG_HOME: root },
+  env: { ...process.env, CODEX_HOME: root, LOCALAPPDATA: root, XDG_CONFIG_HOME: root },
 });
 host.stdout.once("data", async (data) => {
   const b = await chromium.launch({

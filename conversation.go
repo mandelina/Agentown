@@ -30,6 +30,54 @@ func maskSecrets(text string) string {
 
 const tailBytes int64 = 4 << 20
 
+// Mask before shortening so a cut cannot expose half a token.
+func answerText(raw json.RawMessage) string {
+	var text string
+	if len(raw) == 0 || json.Unmarshal(raw, &text) != nil {
+		return ""
+	}
+	// Markdown can separate a credential label from its delimiter.
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "**", ""), "`", "")
+	return strings.TrimSpace(maskSecrets(text))
+}
+
+func shortPreview(text string) string {
+	var lines []string
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#"))
+		if line == "" {
+			continue
+		}
+		if len(lines) == 2 {
+			lines[1] += "…"
+			break
+		}
+		lines = append(lines, line)
+	}
+	preview := []rune(strings.Join(lines, "\n"))
+	if len(preview) > 120 {
+		return string(preview[:119]) + "…"
+	}
+	return string(preview)
+}
+
+func serveReply(w http.ResponseWriter, r *http.Request, receipts string, items []Session) {
+	var req struct{ ID, Unread string }
+	if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" ||
+		json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req) != nil || req.Unread == "" {
+		w.WriteHeader(400)
+		return
+	}
+	for _, s := range items {
+		if s.ID == req.ID && !s.OrcaOnly && !s.readUnavailable && s.reply != "" &&
+			s.letterToken() == req.Unread && unread(receipts, s) {
+			json.NewEncoder(w).Encode(struct{ Text string }{s.reply})
+			return
+		}
+	}
+	w.WriteHeader(409)
+}
+
 // Use only Codex's display events. Raw model inputs can contain unrelated
 // instructions, injected context or tool output and can duplicate these events.
 func recentChat(home string, s Session) (transcript, error) {

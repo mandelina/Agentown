@@ -233,7 +233,20 @@ function desk(i, x, y, t) {
     avatar.width = avatar.height = 240;
     portrait(avatar.getContext("2d"), people[i].color, people[i].big);
     const size = 47;
-    c.drawImage(avatar, -size / 2, -59, size, size);
+    if (!away(people[i])) c.drawImage(avatar, -size / 2, -59, size, size);
+    if (filter === questionRoom) {
+      for (const x of [22, 32]) {
+        oval(x, -49, 3, 7, white);
+        oval(x, -49, 1, 5, "#ff9cb7");
+      }
+      oval(27, -37, 12, 11, "#149990");
+      oval(27, -37, 10, 9, "#ecfffb");
+      oval(18, -28, 2, 2, "#149990");
+      c.fillStyle = "#126961";
+      c.font = "bold 16px Arial";
+      c.textAlign = "center";
+      c.fillText("?", 27, -31);
+    }
     for (let j of [-42, 35]) box(j, 8, 8, 18, wood);
     box(-47, 0, 94, 17, wood);
     box(-48, -4, 96, 16, "#ffbf78");
@@ -243,10 +256,20 @@ function desk(i, x, y, t) {
       box(j, 14, 22, 10, "#c47a4f");
       r(j + 7, 16, 7, 2, dark);
     }
-    box(-19, -16, 38, 23, "#524e68");
-    r(-17, -14, 34, 2, "#9694ac");
-    box(-21, 5, 42, 4, "#aaa6bc");
-    r(14, 1, 2, 2, people[i].Status === 0 ? "#80ffac" : "#ffcd9e");
+    if (filter === readingRoom) {
+      box(-19, -16, 38, 23, white, "#dd7296");
+      for (let j = 0; j < 9; j++) {
+        r(-18 + j * 2, -15 + j, 2, 1, "#dd7296");
+        r(16 - j * 2, -15 + j, 2, 1, "#dd7296");
+      }
+      for (const x of [-2, 2]) oval(x, -8, 2, 2, "#ed436b");
+      for (let j = 0; j < 4; j++) r(-3 + j, -6 + j, 7 - j * 2, 1, "#ed436b");
+    } else {
+      box(-19, -16, 38, 23, "#524e68");
+      r(-17, -14, 34, 2, "#9694ac");
+      box(-21, 5, 42, 4, "#aaa6bc");
+      r(14, 1, 2, 2, people[i].Status === 0 ? "#80ffac" : "#ffcd9e");
+    }
     if (i % 2) {
       plant(-34, 5, 0.55);
       books(24, 5, 4);

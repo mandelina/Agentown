@@ -8,6 +8,9 @@
 /build/
 /dist/
 /office
+/office-auto
+/Agentown
+/agentown
 /BabyOffice
 /OfficeChat
 # Local credentials, session data, and test artifacts
@@ -15,15 +18,31 @@
 .env.*
 !.env.example
 .codex/
+.orca/
+auth.json
+credentials.json
 BabyOfficeLocal/
 prefs.json
+rooms.json
+room-labels.json
+lounge-start
+orca-readonly.enabled
+receipts/
 messages/
 handled/
 *.jsonl
 *.sqlite*
+*.db
+*.db-shm
+*.db-wal
 *.log
 *.pem
 *.key
+*.pfx
+*.p12
+*.har
+playwright-report/
+test-results/
 # Dependencies and workstation files
 node_modules/
 __pycache__/

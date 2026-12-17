@@ -37,7 +37,7 @@ for (const id of ids) {
   );
 }
 const host = cp.spawn(process.argv[2] || "./office-auto", [], {
-  env: { ...process.env, CODEX_HOME: root, XDG_CONFIG_HOME: root },
+  env: { ...process.env, CODEX_HOME: root, LOCALAPPDATA: root, XDG_CONFIG_HOME: root },
 });
 host.stdout.once("data", async (data) => {
   const base = data.toString().trim();
@@ -93,6 +93,7 @@ host.stdout.once("data", async (data) => {
     await page.waitForSelector("#chatLog article");
     assert(await page.isHidden("#openChat"));
     await page.click("#close");
+    await page.click("#extras summary");
     await page.click("#chat");
     await page.waitForSelector("#thread p");
     await page.fill("#body", "첫 대화");

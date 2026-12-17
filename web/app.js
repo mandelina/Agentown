@@ -12,13 +12,13 @@ if (!local) {
 let selectedProject = "",
   projectNames = {},
   discovered = false;
-const api = (name, options = {}) =>
+const api = (name, options = {}, workspace = selectedProject) =>
   fetch(name, {
     ...options,
     cache: "no-store",
     redirect: "error",
     credentials: "omit",
-    headers: { ...options.headers, "X-Baby-Project": selectedProject },
+    headers: { ...options.headers, "X-Baby-Project": workspace },
   });
 function connectionText() {
   return failed
@@ -27,46 +27,85 @@ function connectionText() {
       ? "이 컴퓨터에서만 실행 · 프로젝트 선택"
       : "로컬 전용 · 5초마다 갱신";
 }
-async function discover() {
-  const r = await api("projects");
+async function discover(revision) {
+  const snapshot = readRevision;
+  const r = await api("directory");
   if (!r.ok) throw Error();
-  const names = await r.json(),
+  const {Names: names, Dormant = {}, Slots, Counts, Working, Alerts, Approvals, Saved, Version, Orca, LoungeStart} = await r.json(),
     keys = Object.keys(names);
-  const changed =
-    !discovered || JSON.stringify(projectNames) !== JSON.stringify(names);
+  if (revision !== atlas.revision || snapshot !== readRevision || atlas.busy) return;
+  const wasResting=resting();
+  const waking=wasResting && keys.includes(selectedProject);
+  if (waking) {
+    const next=await projectPrefs(selectedProject);
+    if (revision!==atlas.revision || snapshot!==readRevision || atlas.busy) return;
+    prefs=next;
+  }
+  const changed = !discovered || Version !== slotVersion || JSON.stringify(projectNames) !== JSON.stringify(names)
+    || JSON.stringify(dormant)!==JSON.stringify(Dormant) || Saved!==slotsSaved;
+  dormant=Dormant;
+  slotVersion = Version;
+  projectCounts = Counts || {};
+  workingSessions = Working || [];
+  if (!pinSaving) loungePinned = !!LoungeStart;
+  buildingAlerts = Alerts;
+  rawSlots = Slots || [];
+  roomSlots = rawSlots;
+  if (!Saved && slotsSaved) notice("방 위치를 저장하지 못했어요. 로컬 폴더를 확인하세요.");
+  slotsSaved = Saved;
   if (!discovered) {
     const target = location.hash.slice(1);
-    selectedProject = keys.includes(target)
+    selectedProject = keys.includes(target) || resting(target)
       ? target
-      : !target && keys.length === 1
+      : !target && keys.length === 1 && !Object.keys(dormant).length
         ? keys[0]
         : "";
-    if (selectedProject) {
-      const res = await api("prefs");
-      if (res.ok) {
-        const obj = await res.json();
-        for (const key of Object.keys(prefs))
-          if (
-            key !== "project" &&
-            typeof obj[key] === typeof prefs[key] &&
-            obj[key] !== null
-          )
-            prefs[key] = obj[key];
-      }
-    }
+    if (world && (target === "lounge" || (!target && loungePinned))) {
+      selectedProject = "";
+      atlas.level = "lounge";
+      atlas.floor = 4;
+      world.reset();
+    } else if (selectedProject && !resting()) prefs = await projectPrefs(selectedProject);
+    else if (resting()) prefs=defaultPrefs();
+    else if (world) atlas.level = "building";
   }
   discovered = true;
   projectNames = names;
-  if (selectedProject && !keys.includes(selectedProject)) {
-    location.replace(location.pathname);
-    location.reload();
-    return;
+  orcaInfo = Orca;
+  updateNotices(Alerts, Approvals);
+  updateOrca();
+  refreshAlerts();
+  if (selectedProject && !keys.includes(selectedProject) && (!resting() || !wasResting)) {
+    // Cross-project notices have their own lifetime in updateNotices().
+    if (modal.open && modal.querySelector("#floorPin,#growth,#autoState,#thread,#talk,#moveTo,#retireConfirm")) {
+      lockConversation();
+      modal.close();
+    }
+    sessions = [];
+    loaded=false;
+    prefs=defaultPrefs();
+    autoState={Mode:"",Used:0};
+    reflectAuto();
+    if (!mapping()) {
+      filter=-1; list=false; page=0; focusedID="";
+    }
+    if (!resting()) {
+      selectedProject="";
+      if (!mapping() && world) {
+        atlas.level="building";
+        history.replaceState(null,"","#building");
+      }
+    }
+  }
+  if (waking) {
+    if ($("#retireConfirm")) modal.close();
+    if (!mapping()) notice("치이가 돌아왔어요! "+names[selectedProject]+" 방을 다시 열었어요.");
   }
   if (changed || failed) render();
 }
 
-let loaded = false,
-  prefs = {
+function defaultPrefs() {
+  return {
     growth: 24,
     table: true,
     tableX: 0,
@@ -77,7 +116,11 @@ let loaded = false,
     plants: true,
     custom: {},
     project: "",
-  },
+  };
+}
+
+let loaded = false,
+  prefs = defaultPrefs(),
   sessions = [],
   people = [],
   page = 0,
@@ -96,7 +139,7 @@ const states = [
     "중단",
     "상태 미상",
     "승인 요청",
-    "입력 요청",
+    "질문 도착",
   ],
   style = [
     "#1bb688,#e3f8ef,#00855f",
@@ -104,7 +147,7 @@ const states = [
     "#ffa62e,#fff3d9,#b56800",
     "#a4a9b6,#f1f2f6,#717684",
     "#ef6c48,#fff0e9,#bd451f",
-    "#d99122,#fff1d2,#895412",
+    "#149990,#dcf8f4,#126961",
   ];
 const esc = (v) =>
   String(v)
@@ -142,6 +185,17 @@ function draw(t) {
   c.setTransform(4, 0, 0, 4, 0, 0);
   c.imageSmoothingEnabled = false;
   c.drawImage(bg, 0, 0);
+  if (quietRoom()) {
+    const phase=loungeReduced.matches?0:t*0.08;
+    at(240+132*Math.cos(phase),169+27*Math.sin(phase),()=>{
+      oval(0,7,19,7,"#75435749");
+      oval(0,2,17,11,"#418889");
+      oval(0,-2,17,11,"#95efdb");
+      for(const side of [-1,1]) box(side*9-3,-15,6,7,white);
+      box(-11,-3,22,10,dark);
+      for(const side of [-1,1]) r(side*5-1,0,2,4,"#b5fff1");
+    });
+  }
   people.forEach((s, i) => {
     let [x, y] = positions()[i];
     desk(i, x, y, t);
@@ -212,38 +266,126 @@ function updatedAt(s) {
         ? Math.floor(mins / 60) + "시간 전"
         : Math.floor(mins / 1440) + "일 전";
 }
-function overview(group) {
-  const waiting = group.filter((s) => s.Status >= 4).length;
-  const active = group.filter((s) => s.Status === 0).length;
-  $("#overview").innerHTML =
-    "<div><h1>Codex 세션 현황</h1><small>" +
-    connectionText() +
-    '</small></div><nav aria-label="업무 상태 필터">' +
-    [
-      [-1, "전체", group.length],
-      [0, "작업 중", active],
-      [6, "확인 필요", waiting],
-    ]
-      .map(
-        ([id, label, n]) =>
-          '<button data-filter="' +
-          id +
-          '" aria-pressed="' +
-          (filter === id) +
-          '">' +
-          (id < 0 ? "" : dot(id === 6 ? 4 : id)) +
-          label +
-          " <b>" +
-          n +
-          "</b></button>",
-      )
-      .join("") +
-    "</nav>";
+const questionRoom = 5, readingRoom = 7;
+function specialRoom() {
+  return inLounge() || filter === questionRoom || filter === readingRoom;
+}
+function away(s) {
+  if (inLounge()) return false;
+  return (s.Status === questionRoom && filter !== questionRoom) ||
+    (!!s.Unread && filter !== readingRoom);
+}
+function visit(s) {
+  if (inLounge()) return openGuest(s);
+  if (away(s)) {
+    enterProject(s.Workspace, assignedFloor(s), false, undefined,
+      {ID: s.ID, Kind: s.Unread ? readingRoom : questionRoom});
+    return;
+  }
+  openCharacter(s);
+}
+function openCharacter(s) {
+  if (s.OrcaOnly) detail(visible.findIndex((item) => item.ID === s.ID));
+  else goSession(s);
+}
+
+const statusFilters = [[-1,"전체"],[0,"작업 중"],[4,"승인 요청"],[5,"질문 있어요"],[7,"읽어주세요"]];
+let projectCounts = {}, workingSessions = [];
+// Keep the same controls mounted across scene changes and background refreshes.
+$("#overview nav").innerHTML = statusFilters.map(([kind,label]) =>
+  '<button aria-haspopup="dialog" data-filter="' + kind + '">' + (kind < 0 ? "" : dot(kind === readingRoom ? 1 : kind)) +
+    label + ' <b>–</b></button>').join("");
+
+function refreshStatusBar() {
+  const totals = Object.values(projectCounts);
+  for (const button of document.querySelectorAll("#overview [data-filter]")) {
+    const kind = +button.dataset.filter;
+    const count = kind < 1
+      ? totals.reduce((sum,c) => sum + (kind < 0 ? c.Total : c.Working),0)
+      : notices.filter(n=>n.Kind===kind).length;
+    button.querySelector("b").textContent = failed || !discovered ? "–" : count;
+    button.classList.toggle("hasNotices", !failed && kind > 0 && count > 0);
+    button.disabled = !discovered || failed;
+  }
+  if ($("#statusProjects")) drawStatusProjects();
+}
+
+function drawStatusProjects() {
+  const box = $("#statusProjects");
+  if (failed) {
+    box.textContent = "로컬 연결이 끊겼어요. 다시 연결되면 목록을 표시할게요.";
+    return;
+  }
+  const working = box.dataset.kind === "0";
+  const markup = roomSlots.filter(Boolean).map(id => {
+    if (working) {
+      const rows = workingSessions.filter(s => s.Workspace === id);
+      if (!rows.length) return "";
+      return '<h3>' + esc(projectNames[id]) + ' · ' + rows.length + '</h3>' + rows.map(s => {
+        const direct = !s.OrcaOnly && isThread(s.ID);
+        const key = esc(noticeKey(s));
+        const where = floorName(noticeFloor(s)) + " · " + projectNames[id];
+        return '<div class="workingCard"><button class="destination workingRow" data-working="' + key + '"><b>' +
+          dot(0) + ' ' + esc(noticeTitle(s)) + '</b><small>' + esc(updatedAt(s)) + ' · ' +
+          (direct ? 'Codex에서 열기 ↗' : '상세 보기 ›') + '</small></button>' +
+          '<button class="visitRoom" data-visit="' + key + '" title="' + esc(where) +
+          '" aria-label="' + esc(noticeTitle(s) + " · " + where + " 방으로 가기") + '">' +
+          '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+          '<path d="M4 21h16M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M14 12h.1"/></svg>방으로 가기</button></div>';
+      }).join("");
+    }
+    const count = projectCounts[id]?.Total;
+    return count ? '<button class="destination" data-status-project="' + esc(id) + '"><b>' +
+      esc(projectNames[id]) + '</b><small>전체 ' + count + '개 · 목록 보기 ›</small></button>' : "";
+  }).join("") || "<p>표시할 세션이 없어요.</p>";
+  if (box.innerHTML !== markup) box.innerHTML = markup;
+}
+
+function openGlobalStatus(kind) {
+  if (kind > 0) {
+    boardProject = "";
+    boardKind = kind;
+    openBoard();
+    return;
+  }
+  dialog(kind === 0 ? "작업 중인 세션" : "전체 세션", '<div id="statusProjects" data-kind="' + kind + '"></div><small id="statusError" role="status"></small>');
+  drawStatusProjects();
+}
+
+async function openStatusList(project, status) {
+  modal.close();
+  // The list lives in the sidebar, outside the fullscreen map.
+  if (document.fullscreenElement) {
+    try { await document.exitFullscreen(); }
+    catch { return notice("전체화면을 종료한 후 목록을 다시 열어 주세요."); }
+  }
+  await enterProject(project, 1, true, undefined, {status});
+  if (list && selectedProject === project) {
+    $("aside").scrollTop = 0;
+    if (matchMedia("(max-width:960px)").matches) $("aside").scrollIntoView({block:"start"});
+  }
+}
+
+function overview() {
+  $("#locationInfo").innerHTML = "<div><h1>" + (filter === readingRoom ? "읽어주세요 · 편지방" :
+    filter === questionRoom ? "질문 있어요 · 궁금이방" : orcaInfo.Enabled ? "에이전트 현황" : "Codex 세션 현황") +
+    "</h1><small>" + connectionText() + '</small></div>' + (world ? '<button data-floor="4">4층 읽어주세요</button>' : "");
 }
 function render() {
-  const group = sessions;
+  refreshBoard();
+  updateOrca();
+  refreshAlerts();
+  const group = sessions.filter(onFloor);
+  if (world) {
+    drawTrail();
+    $("#return").hidden = mapping();
+    if (inLounge()) return drawLounge();
+    if (mapping()) return drawAtlas();
+  }
+  if (resting()) return drawDormant();
+  $("main section").dataset.room = filter === questionRoom ? "ask" : filter === readingRoom ? "mail" : "";
 
-  overview(group);
+  overview();
   visible = group
     .map((s, i) => {
       let custom = prefs.custom[s.ID] || {},
@@ -251,7 +393,7 @@ function render() {
       return { ...s, big: grown(s), color, name: custom.name || names[color] };
     })
     .filter((s) =>
-      filter === 6 ? s.Status >= 4 : filter < 0 || s.Status === filter,
+      filter === readingRoom ? s.Unread : filter < 0 || s.Status === filter,
     );
   const pages = Math.max(1, Math.ceil(visible.length / 6));
   page = Math.min(page, pages - 1);
@@ -281,88 +423,65 @@ function render() {
         ">" +
         dot(s.Status) +
         '<span class="cut">' +
-        esc(s.name) +
+        esc((s.Orca ? "Orca · " : "") + s.name) +
         "</span>" +
-        states[s.Status] +
+        (away(s) ? (s.Unread ? "편지방" : "궁금이방") : s.Unread ? "안 읽음" : states[s.Status]) +
         "</span></button>"
       );
     })
     .join("");
   world?.sync();
-  $("#source").lastChild.textContent = failed ? " 연결 끊김" : " 로컬 전용";
+  const index = people.findIndex(s => s.ID === focusedID);
+  if (index >= 0) $("#labels").children[index].classList.add("chosen");
 
   $("#hint").hidden = !people.length;
 
   $("#home").classList.toggle("active", !list);
   $("#log").classList.toggle("active", list);
   $("#controls").innerHTML =
-    '<select aria-label="프로젝트" id="project"><option value="" disabled ' +
+    '<div class="roomSelectors"><select aria-label="프로젝트" id="project"><option value="" disabled ' +
     (!selectedProject ? "selected" : "") +
     ">프로젝트 선택</option>" +
-    Object.entries(projectNames)
+    Object.keys(world ? projectNames : {...projectNames,...dormant})
       .map(
-        ([id, name]) =>
+        id =>
           '<option value="' +
           esc(id) +
           '" ' +
           (id === selectedProject ? "selected" : "") +
           ">" +
-          esc(name) +
+          esc(roomTitle(id)) +
           "</option>",
       )
       .join("") +
-    "</select>";
-  $("#project").onchange = async (e) => {
-    const id = e.target.value;
-    if (selectedProject) {
-      try {
-        const r = await api("automation", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ Mode: "off" }),
-        });
-        if (!r.ok) throw Error();
-      } catch {
-        notice("자동 협업 상태를 확인하세요.");
-        render();
-        return;
-      }
-    }
-    history.replaceState(null, "", "#" + id);
-    location.reload();
-  };
+    '</select><select id="roomFilter" aria-label="현재 프로젝트 상태 필터">' +
+    statusFilters.map(([kind,label]) => {
+      const count = group.filter(s => kind < 0 || (kind === readingRoom ? s.Unread : s.Status === kind)).length;
+      return '<option value="' + kind + '"' + (filter === kind ? ' selected' : '') + '>' +
+        (kind === -1 ? (list ? "전체 층" : "현재 층") : label) + " · " + count + '</option>';
+    }).join("") + "</select></div>";
+  $("#project").onchange = (e) => enterProject(e.target.value, 1);
+  $("#roomFilter").onchange = e => filterRoom(+e.target.value);
   for (const k of ["auto", "chat", "edit"])
     $("#" + k).disabled = !selectedProject || failed;
+  $("#moveRoom").disabled = !slotsSaved || !selectedProject || failed;
 
-  officeTools(group);
+  if (!sessions.some(s => !s.OrcaOnly)) $("#auto").disabled = $("#chat").disabled = true;
+  if (!specialRoom()) officeTools(group);
   panel.innerHTML =
     '<div class="top"><h2>' +
-    (list ? "세션 목록" : "세션별 업무") +
+    (filter === readingRoom ? "안 읽은 답변" : filter === questionRoom ? "답을 기다리는 질문" : list ? "세션 목록" : "세션별 업무") +
     " <em>" +
-    group.length +
-    '</em></h2><button id="reset">전체 보기</button></div><div class="row">' +
-    states
-      .map((s, k) => {
-        let n = group.filter((i) => i.Status === k).length;
-        return n
-          ? '<button class="' +
-              (filter === k ? "picked" : "") +
-              '" data-filter="' +
-              k +
-              '">' +
-              dot(k) +
-              s +
-              " " +
-              n +
-              "</button>"
-          : "";
-      })
-      .join("") +
-    "</div>" +
+    (filter >= 0 ? visible.length : group.length) +
+    '</em></h2><button id="reset">전체 보기</button></div>' +
+    (filter === readingRoom && visible.length ? '<button class="readAll" id="roomReadAll">이 방 편지 ' +
+      visible.length + '건 모두 읽음</button>' : "") +
+    (specialRoom() && buildingAlerts.filter(a => a.Kind === filter).length > 1
+      ? '<button class="nextAlert" data-next-alert>다음 ' + (filter === questionRoom ? '질문' : '편지') + ' 찾기 →</button>' : "") +
     ((list ? visible : people)
       .map(
         (s, i) =>
-          '<div class="sessionRow"><button class="item" data-open="' +
+          '<div class="sessionRow' + (s.ID === focusedID ? ' focused' : '') + '"><button class="item" data-character="' +
           (list ? i : i + page * 6) +
           '">' +
           image(s.color, s.big) +
@@ -370,23 +489,29 @@ function render() {
           esc(workTitle(s)) +
           '">' +
           esc(workTitle(s)) +
-          '</b><small title="' +
+          '</b>' + previewMarkup(s) + '<small title="' +
           esc(latest(s)) +
           '">' +
-          esc(latest(s)) +
+          esc(s.OrcaOnly ? s.Activity : !isThread(s.ID) ? "상세에서 확인" :
+            s.Unread ? "안 읽음 · Codex에서 열기" : s.Status === questionRoom ? "Codex에서 답하기" : latest(s)) +
           "</small><small>" +
-          esc([s.name, s.Project, updatedAt(s)].filter(Boolean).join(" · ")) +
+          esc([s.name, sourceLabel(s), floorName(assignedFloor(s))].join(" · ")) +
           "</small></div>" +
-          badge(s.Status) +
-          '</button><button class="sessionDetail" data-detail="' +
+          (specialRoom() ? "" : badge(s.Status)) +
+          '</button><div class="sessionActions">' + readButton(s, workTitle(s)) +
+          '<button class="sessionDetail" data-detail="' +
           (list ? i : i + page * 6) +
           '" aria-label="' +
           esc(workTitle(s)) +
-          ' 상세 설정" title="최근 대화 및 상세 설정">상세</button></div>',
+          ' 상세 설정" title="최근 대화 및 상세 설정">상세</button></div></div>',
       )
       .join("") ||
       "<p>" +
-        (filter >= 0
+        (loaded && filter === readingRoom
+          ? "안 읽은 답변이 없어요."
+          : loaded && filter === questionRoom
+          ? "궁금증이 다 풀렸어요. 기다리는 질문이 없어요."
+          : loaded && filter >= 0
           ? "해당 상태의 세션이 없어요. 전체 보기를 눌러 주세요."
           : failed
             ? "로컬 연결이 끊겼어요. 앱을 다시 실행해 주세요."
@@ -396,6 +521,7 @@ function render() {
                 ? Object.keys(projectNames).length
                   ? "위에서 표시할 프로젝트 하나를 선택하세요."
                   : "최근 7일간의 Codex 세션이 없습니다. 같은 OS 계정에서 CODEX_HOME을 확인하세요."
+                : loaded ? "이 층에는 세션이 없어요. 전체 보기에서 다른 층의 세션을 확인하세요."
                 : "선택한 프로젝트에서 세션을 확인하고 있어요.") +
         "</p>") +
     (!list && pages > 1
@@ -410,8 +536,10 @@ function render() {
         ">다음</button></div>"
       : "") +
     "<p>" +
-    (loaded ? "최근 7일 기록 · 상태는 마지막 이벤트 기준 추정치입니다." : "") +
+    (loaded && !specialRoom() ? "최근 7일 기록 · 상태는 마지막 이벤트 기준 추정치입니다." : "") +
     "</p>";
+  if ($("#roomReadAll")) $("#roomReadAll").onclick = () =>
+    confirmReadAll(visible, projectNames[selectedProject] + " · " + floorName(atlas.floor), false);
   paint();
 }
 function dialog(title, html) {
@@ -493,12 +621,13 @@ async function goSession(s) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ID: s.ID }),
-    });
+    }, s.Workspace);
     if (!r.ok) throw Error();
   } catch {
     const message =
       "세션을 열 수 없어요. Codex 앱 설치와 연결 설정을 확인하세요.";
-    if (modal.open && $("#chatHint")) $("#chatHint").textContent = message;
+    const hint = modal.querySelector("#chatHint, .readStatus, #statusError");
+    if (modal.open && hint) hint.textContent = message;
     else notice(message);
   } finally {
     setTimeout(() => {
@@ -506,12 +635,126 @@ async function goSession(s) {
     }, 500);
   }
 }
+function readButton(s, title) {
+  if (!s.Unread || s.OrcaOnly) return "";
+  const payload = JSON.stringify({Workspace:s.Workspace, ID:s.ID, Unread:s.Unread});
+  return '<button class="readNow" data-read="' + esc(payload) + '" aria-label="' +
+    esc(title) + ' 읽었어요">읽었어요</button>';
+}
+const savingLetters = new Set();
+let readRevision = 0;
+async function saveReadReceipt(s) {
+  const key = JSON.stringify([s.Workspace, s.ID, s.Unread]);
+  if (savingLetters.has(key)) return "skipped";
+  savingLetters.add(key);
+  try {
+    const res = await api("mark-read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ID: s.ID, Unread: s.Unread }),
+    }, s.Workspace);
+    if (res.status === 409) return "skipped";
+    if (res.status === 503) return "unavailable";
+    if (!res.ok) throw Error();
+    // Ignore snapshots already in flight before the receipt was saved.
+    readRevision++;
+    const same = item => item.Workspace === s.Workspace && item.ID === s.ID;
+    const keep = item => !(same(item) && item.Kind === readingRoom && item.Unread === s.Unread);
+    notices = notices.filter(keep);
+    buildingAlerts = buildingAlerts.filter(keep);
+    const current = sessions.find(same);
+    if (current?.Unread === s.Unread) {
+      delete current.Unread;
+      delete current.Preview;
+      syncAlerts();
+      if (focusedID === s.ID) focusedID = "";
+      const localSessions = sessions.filter(onFloor);
+      if (filter === readingRoom && !localSessions.some(item => item.Unread)) {
+        filter = -1;
+        page = Math.max(0, Math.floor(localSessions.indexOf(current) / 6));
+      }
+      render();
+    } else {
+      refreshAlerts();
+      refreshBoard();
+    }
+    return res.headers.get("X-Baby-Read") === "codex" ? "codex" : "local";
+  } catch {
+    return "error";
+  } finally {
+    savingLetters.delete(key);
+  }
+}
+async function markLetterRead(s, button, hint) {
+  button.disabled = true;
+  const status = hint || button.closest("dialog")?.querySelector(".readStatus");
+  const result = await saveReadReceipt(s);
+  button.disabled = false;
+  const message = {
+    codex: "Codex에서도 읽음으로 표시했어요.",
+    local: "BabyOffice에서만 읽음으로 표시했어요.",
+    skipped: "세션이 바뀌었어요. 최신 답변을 확인하세요.",
+    unavailable: "Codex 읽음 상태를 확인하지 못했어요. 잠시 후 다시 시도하세요.",
+    error: "읽음 상태를 저장하지 못했어요. 다시 시도하세요.",
+  }[result];
+  if ((result === "codex" || result === "local") && hint?.isConnected && modal.open) {
+    modal.close();
+    notice(message);
+  } else if (status?.isConnected) status.textContent = message;
+  else notice(message);
+}
+
+function confirmReadAll(items, scope, returnToBoard) {
+  // Freeze both membership and revision before confirmation. Polling can
+  // replace these sessions while the user is deciding or the queue runs.
+  const batch = items.filter(s => s.Unread && !s.OrcaOnly)
+    .map(({Workspace, ID, Unread}) => ({Workspace, ID, Unread}));
+  if (!batch.length || failed) return;
+  dialog("편지 " + batch.length + "건을 모두 읽음으로 표시할까요?",
+    '<p class="batchScope">' + esc(scope) + '</p>' +
+    '<p id="batchStatus" role="status">연결된 Codex에도 반영돼요. 지금부터 새로 도착하거나 내용이 바뀐 편지는 제외해요.</p>' +
+    '<div class="batchActions"><button id="cancelBatch">취소</button>' +
+    '<button id="confirmBatch" class="primary">모두 읽음</button></div>');
+  const cancel = $("#cancelBatch"), confirm = $("#confirmBatch"), status = $("#batchStatus");
+  const back = () => returnToBoard ? openBoard() : modal.close();
+  cancel.onclick = back;
+  confirm.onclick = async () => {
+    confirm.disabled = true;
+    cancel.textContent = "중지";
+    let codex = 0, local = 0, skipped = 0, errors = 0;
+    for (const [i, letter] of batch.entries()) {
+      if (!modal.open || !status.isConnected) break;
+      status.textContent = (i+1) + " / " + batch.length + " · 읽음 처리 중";
+      const result = await saveReadReceipt(letter);
+      if (result === "codex") codex++;
+      else if (result === "local") local++;
+      else if (result === "skipped") skipped++;
+      else errors++;
+    }
+    const done = codex + local, stopped = batch.length - done - skipped - errors;
+    const message = ["읽음 " + done + "건", local && "BabyOffice에서만 " + local + "건",
+      skipped && "변경 등으로 제외 " + skipped + "건", errors && "실패 " + errors + "건",
+      stopped && "중지 " + stopped + "건"].filter(Boolean).join(" · ");
+    if (modal.open && status.isConnected) back();
+    const report = $("dialog[open] .readStatus");
+    if (report) report.textContent = message;
+    else notice(message);
+  };
+}
+function chatMarkup() {
+  return '<div class="chatView"><div class="top"><h3>최근 대화</h3><button id="reloadChat">새로고침</button></div><small id="chatHint" role="status"></small><div id="chatLog" tabindex="0" aria-label="최근 대화"></div><button id="markRead" hidden>읽었어요 · 자리로 보내기</button> <button id="openChat" hidden>Codex 앱에서 열기 ↗</button></div>';
+}
 function showChat(s) {
   const log = $("#chatLog"),
     hint = $("#chatHint"),
     refresh = $("#reloadChat");
   log.dataset.session = s.ID;
   const open = $("#openChat");
+  const confirm = $("#markRead");
+  if (s.Unread) {
+    confirm.hidden = false;
+    confirm.onclick = () => markLetterRead(s, confirm, hint);
+  }
   if (isThread(s.ID)) {
     open.onclick = () => goSession(s);
     open.hidden = false;
@@ -528,7 +771,7 @@ function showChat(s) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ID: s.ID }),
         signal: controller.signal,
-      });
+      }, s.Workspace);
       if (!res.ok) throw Error();
       const { Lines, Limited } = await res.json();
       if (!modal.open || !log.isConnected || activeChat !== controller) return;
@@ -591,13 +834,13 @@ function detail(i) {
       " " +
       esc(s.Activity) +
       "<p>" +
-      esc(s.Project) +
+      esc(sourceLabel(s)) + "<br>" + esc(locationOf(s)) +
       " · " +
       (s.Updated
         ? new Date(s.Updated * 1000).toLocaleString("ko-KR")
         : "수정 시각 미상") +
       "</p>" +
-      '<div class="chatView"><div class="top"><h3>최근 대화</h3><button id="reloadChat">새로고침</button></div><small id="chatHint" role="status"></small><div id="chatLog" tabindex="0" aria-label="최근 대화"></div><button id="openChat" hidden>Codex 앱에서 열기 ↗</button></div>' +
+      chatMarkup() +
       (s.Files?.length
         ? "<details><summary>최근 편집 파일 " +
           s.Files.length +
@@ -605,6 +848,10 @@ function detail(i) {
           s.Files.map((f) => esc(f.split("/").pop())).join("<br>") +
           "</details>"
         : "") +
+      '<label>업무 층<select id="floorPin"><option value="0">자동 추천 · ' +
+      floorName(recommendation(s)) + '</option>' +
+      [1,2,3].map(n => '<option value="' + n + '">' + floorName(n) + ' 고정</option>').join("") +
+      '</select></label><small>업무명과 세션 제목으로 추천해요. 층을 지정하면 직접 바꾸기 전까지 유지돼요.</small>' +
       '<div class="growth">' +
       image(s.color, false) +
       " → " +
@@ -646,7 +893,14 @@ function detail(i) {
         .join("") +
       '</div><button class="primary" id="save">저장</button>',
   );
-  showChat(s);
+  $("#floorPin").value = prefs.custom[s.ID]?.floor || 0;
+  if (s.OrcaOnly) {
+    $("#chatLog").dataset.session = s.ID;
+    $("#chatLog").parentElement.hidden = true;
+    const note = document.createElement("p");
+    note.textContent = "Orca 읽기 전용 · 상태만 표시합니다. 원본 대화와 요청은 Orca에서 확인하세요.";
+    $(".chatView").after(note);
+  } else showChat(s);
   paint();
   modal.querySelectorAll("[data-color]").forEach(
     (b) =>
@@ -657,11 +911,19 @@ function detail(i) {
       }),
   );
   $("#save").onclick = () => {
+    const previous = assignedFloor(s);
     prefs.custom[s.ID] = {
+      floor: +$("#floorPin").value,
       color,
       name: $("#name").value.trim(),
       task: $("#taskName").value.trim(),
     };
+    const next = assignedFloor(s);
+    if (previous !== next) {
+      atlas.floor = next;
+      page = 0;
+      notice(floorName(next) + " 이동 · " + (prefs.custom[s.ID].floor ? "직접 지정" : "업무명·제목 기준"));
+    }
     finish();
   };
 }
@@ -752,28 +1014,54 @@ $("#edit").onclick = () => {
     finish();
   };
 };
-$("#source").onclick = $("#connect").onclick = () => {
-  dialog(
-    "로컬 세션 연결",
-    "<p>이 기기의 CODEX_HOME 또는 .codex에서 최근 7일간 수정된 세션을 최대 100개 찾습니다. 다른 기기와 연결하거나 AI를 호출하지 않습니다.</p><p>캐릭터와 이름표, 목록의 업무명을 누르면 Codex에서 바로 열립니다. 최근 대화와 설정은 목록의 상세 버튼에서 확인하세요. 업무명을 직접 지정할 수 있습니다. 계정 구분은 OS 사용자나 CODEX_HOME을 분리해야 합니다.</p><p>프로젝트를 바꾸면 자동 협업을 중지합니다. 상태는 기록을 기준으로 추정하며 10분간 변화가 없으면 상태 미상으로 표시합니다.</p>",
-  );
-};
+$("#source").onclick = $("#connect").onclick = connectionDialog;
 
 document.onclick = (e) => {
   let b = e.target.closest("button");
-  if (b?.dataset.open != null) goSession(visible[+b.dataset.open]);
+  if (b?.dataset.read) return markLetterRead(JSON.parse(b.dataset.read), b);
+  if (b?.dataset.global != null) return jumpAlert(+b.dataset.global);
+  if (b?.hasAttribute("data-next-alert")) return jumpAlert(filter);
+  if (b?.dataset.place != null) return choosePlace(+b.dataset.place);
+  if (b?.dataset.level) return goLevel(b.dataset.level);
+  if (b?.dataset.floor) return goLevel("floor", +b.dataset.floor);
+  if (b?.dataset.chunk) return goLevel("floor", atlas.floor, atlas.office + +b.dataset.chunk);
+  if (b?.dataset.open != null) visit(visible[+b.dataset.open]);
+  if (b?.dataset.character != null) openCharacter(visible[+b.dataset.character]);
   if (b?.dataset.detail != null) detail(+b.dataset.detail);
-  if (b?.dataset.filter != null || b?.id === "reset") {
-    let v = +(b.dataset.filter ?? -1);
-    filter = filter === v ? -1 : v;
-    page = 0;
-    render();
+  if ((b?.dataset.working || b?.dataset.visit) && !failed) {
+    const s = workingSessions.find(row => noticeKey(row) === (b.dataset.working || b.dataset.visit));
+    if (s && b.dataset.visit) {
+      modal.close();
+      return enterProject(s.Workspace, noticeFloor(s), false, undefined, s);
+    }
+    if (s && !s.OrcaOnly && isThread(s.ID)) return goSession(s);
+    if (s) return openNotice(s);
   }
+  if (b?.dataset.statusProject) {
+    return openStatusList(b.dataset.statusProject, +$("#statusProjects").dataset.kind);
+  }
+  if (b?.dataset.filter != null) return openGlobalStatus(+b.dataset.filter);
+  if (b?.id === "reset") return selectedProject ? enterProject(selectedProject, atlas.floor, true) : filterRoom(-1);
   if (b?.id === "prev" || b?.id === "next") {
     page += b.id === "prev" ? -1 : 1;
     render();
   }
 };
+function filterRoom(v) {
+  focusedID = "";
+  if (list && (v === questionRoom || v === readingRoom)) {
+    const target = sessions.find(s => v === questionRoom ? s.Status === questionRoom : s.Unread);
+    if (target) return visit(target);
+  }
+  const shiftRoom = specialRoom() || v === questionRoom || v === readingRoom;
+  filter = v;
+  if (world && shiftRoom && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    $("#stage").animate([{opacity: 0.3, transform: "scale(0.94)"}, {opacity: 1, transform: "scale(1)"}],
+      {duration: 300, easing: "ease-out"});
+  if (specialRoom()) list = false;
+  page = 0;
+  render();
+}
 $("#scene").onclick = (e) => {
   if (world || moved || e.button !== 0 || e.shiftKey) return;
   let b = e.target.getBoundingClientRect();
@@ -783,34 +1071,53 @@ $("#scene").onclick = (e) => {
       Math.abs(x - ((e.clientX - b.left) * 480) / b.width) < 48 &&
       Math.abs(y - 14 - ((e.clientY - b.top) * 336) / b.height) < 38
     )
-      goSession(s);
+      visit(s);
   });
 };
 $("#log").onclick = () => {
+  if (inLounge() || resting()) return openGlobalStatus(-1);
+  if (mapping()) {
+    if (selectedProject) enterProject(selectedProject, 1, true);
+    else notice("지도에서 프로젝트 방을 먼저 선택하세요.");
+    return;
+  }
   list = true;
+  filter = -1;
+  page = 0;
   render();
 };
 $("#home").onclick = () => {
+  if (mapping() || atlas.floor !== 1) {
+    if (selectedProject) enterProject(selectedProject, 1);
+    else goLevel("building");
+    return;
+  }
   list = false;
   filter = -1;
   render();
 };
 async function poll() {
+  const revision = atlas.revision;
   try {
-    await discover();
-    if (!selectedProject) {
+    if (atlas.busy) return;
+    await discover(revision);
+    if (atlas.busy || revision !== atlas.revision) return;
+    if (!selectedProject || resting()) {
+      const retry = failed;
       failed = false;
-      render();
+      if (retry) render();
       return;
     }
+    const snapshot = readRevision;
     const response = await api("sessions");
     if (!response.ok) throw Error();
     let data = await response.json();
     if (!Array.isArray(data)) throw Error();
-    applySessions(data);
+    if (atlas.revision === revision && snapshot === readRevision && !atlas.busy) applySessions(data);
   } catch {
+    if (atlas.revision !== revision || atlas.busy) return;
     lockConversation();
-    if ($("#chatLog")) modal.close();
+    if ($("#chatLog") || $("#backToBoard")) modal.close();
     sessions = [];
     failed = true;
     loaded = false;
@@ -820,7 +1127,7 @@ async function poll() {
   }
 }
 function applySessions(data) {
-  const current = $("#chatLog")?.dataset.session;
+  const current = $("#chatLog")?.dataset.notice ? null : $("#chatLog")?.dataset.session;
   if (
     (current && !data.some((s) => s.ID === current)) ||
     ($("#thread") &&
@@ -859,8 +1166,20 @@ function applySessions(data) {
         changes.map((s) => workTitle(s) + " · " + states[s.Status]).join(" / "),
       );
   }
+  for (const item of data) {
+    const prev = sessions.find(q => q.ID === item.ID);
+    if (prev && assignedFloor(prev) !== assignedFloor(item))
+      notice(workTitle(item) + " · " + floorName(assignedFloor(item)) + " 이동 · 제목 변경");
+  }
+  if (filter === readingRoom && sessions.some(s => onFloor(s) && s.Unread) &&
+      !data.some(s => onFloor(s) && s.Unread)) {
+    filter = -1;
+    focusedID = "";
+    page = 0;
+  }
   sessions = data;
   failed = false;
+  syncAlerts();
   if (change) render();
 }
 async function start() {
@@ -875,18 +1194,8 @@ async function start() {
   poll();
 
   setInterval(() => {
-    if (visible.some((s) => grown(s) !== s.big)) render();
-    document.querySelectorAll(".item[data-open]").forEach((el) => {
-      const s = visible[+el.dataset.open];
-      if (s?.Updated)
-        el.querySelector(".info small:last-child").textContent = [
-          s.name,
-          s.Project,
-          updatedAt(s),
-        ]
-          .filter(Boolean)
-          .join(" · ");
-    });
+    if (!mapping() && visible.some((s) => grown(s) !== s.big)) render();
+
   }, 5000);
   let tick = 0;
   setInterval(() => {
@@ -906,16 +1215,12 @@ function conflicts(group) {
   return [...map.values()].filter((x) => x.owners.length > 1);
 }
 function officeTools(group) {
-  const issues = conflicts(group),
-    pending = group.filter((s) => s.Status >= 4);
+  const issues = conflicts(group);
   const box = document.createElement("div");
   box.className = "actions";
   box.innerHTML =
     (issues.length
       ? '<button id="overlap">⚠ 편집 겹침 ' + issues.length + "</button>"
-      : "") +
-    (pending.length
-      ? '<button id="waiting">요청 내역 ' + pending.length + "</button>"
       : "");
 
   $("#controls").append(box);
@@ -934,17 +1239,7 @@ function officeTools(group) {
           .join("") +
           '<p>같은 작업 폴더에서 두 세션의 편집 기록이 겹칩니다. 실제 충돌 여부는 변경 내용을 확인하세요.</p><button class="primary" id="talk">인계 대화 열기</button>',
       );
-  if ($("#waiting"))
-    $("#waiting").onclick = () =>
-      dialog(
-        "확인 필요",
-        pending
-          .map((s) => "<h3>" + esc(workTitle(s)) + "</h3>" + esc(s.Activity))
-          .join("") +
-          "<p>" +
-          "요청 기록입니다. 실제 승인 및 답변은 해당 Codex 세션에서 진행하세요." +
-          "</p>",
-      );
+
 }
 function notice(text) {
   const el =
@@ -986,8 +1281,9 @@ function reflectAuto() {
   $("#setupAuto").hidden = on || !!s.Running;
 }
 async function syncAuto(action) {
+  const revision = atlas.revision;
   try {
-    if (!selectedProject) return;
+    if (!selectedProject || resting() || atlas.busy) return;
 
     const r = await api(
       "automation",
@@ -1000,10 +1296,13 @@ async function syncAuto(action) {
         : {},
     );
     if (!r.ok) throw Error(await r.text());
-    autoState = await r.json();
+    const state = await r.json();
+    if (revision !== atlas.revision) return;
+    autoState = state;
 
     reflectAuto();
   } catch (e) {
+    if (revision !== atlas.revision) return;
     if ($("#autoState")) $("#autoState").textContent = e.message;
     $("#auto").textContent = "자동 협업 · 상태 확인 필요";
   }
@@ -1011,7 +1310,7 @@ async function syncAuto(action) {
 
 $("#auto").onclick = async () => {
   const all = sessions.filter(
-    (s) => !prefs.project || prefs.project === s.Project,
+    (s) => !s.OrcaOnly && (!prefs.project || prefs.project === s.Project),
   );
 
   const options = all
@@ -1069,7 +1368,7 @@ if (local) {
 
 $("#chat").onclick = () => {
   const all = sessions.filter(
-    (s) => !prefs.project || prefs.project === s.Project,
+    (s) => !s.OrcaOnly && (!prefs.project || prefs.project === s.Project),
   );
 
   const opts = all
@@ -1141,7 +1440,7 @@ $("#chat").onclick = () => {
     meet.onclick = () => {
       if (
         a.value === b.value ||
-        ![a.value, b.value].every((id) => people.some((s) => s.ID === id))
+        ![a.value, b.value].every((id) => people.some((s) => s.ID === id && !away(s)))
       ) {
         notice("현재 방에 보이는 두 세션을 선택하세요");
         return;
@@ -1314,3 +1613,43 @@ document.addEventListener("click", (e) => {
     $("#chat").click();
   }
 });
+
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement) $("section").append($("#overview"), $("#alerts"));
+  else {
+    $("#source").before($("#overview"));
+    $("#contextBar").append($("#alerts"));
+  }
+});
+$("#moveRoom").onclick = () => {
+  const version = slotVersion, slots = rawSlots.slice();
+  const options = slots.map((id, i) => {
+    const title = roomTitle(id) || "빈 방";
+    return '<option value="' + i + '"' + (id === selectedProject ? " selected disabled" : resting(id) ? " disabled" : "") +
+      '>' + officeName(Math.floor(i / 6)) + ' · ' + (i % 6 + 1) + '번 방 · ' + esc(title) + '</option>';
+  });
+  dialog("프로젝트 방 위치 변경",
+    '<p>' + esc(projectNames[selectedProject]) + ' 프로젝트가 이동할 방을 골라 주세요.</p>' +
+    '<select aria-label="이동할 방" id="moveTo">' + options.join("") + '</select>' +
+    '<p>다른 프로젝트가 있으면 서로 자리를 바꿔요. 휴면 방은 직접 철거한 뒤에만 자리를 쓸 수 있어요.</p>' +
+    '<button id="confirmRoom" class="primary" disabled>위치 변경</button>');
+  const move = $("#confirmRoom"), select = $("#moveTo");
+  select.onchange = () => { move.disabled = slots[+select.value] === selectedProject; };
+  move.onclick = async () => {
+    const slot = +select.value;
+    move.disabled = select.disabled = true;
+    try {
+      const res = await api("move-room", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({Slot:slot, Version:version, Expected:slots[slot]}),
+      });
+      if (!res.ok) throw Error();
+      await discover(atlas.revision);
+      if (move.isConnected) modal.close();
+      notice("프로젝트 방 위치를 변경했어요.");
+    } catch {
+      if (move.isConnected) modal.close();
+      notice("방 배치를 다시 확인하고 시도해 주세요.");
+    }
+  };
+};
