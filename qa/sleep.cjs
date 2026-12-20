@@ -44,6 +44,13 @@ host.stdout.once("data", async (data) => {
     await page.locator('[data-room-id="'+a+'"]').click();
     await page.waitForFunction(()=>!atlas.busy&&sessions.length===1);
     await page.click("#home");
+    await page.waitForFunction(()=>!atlas.busy && atlas.level==="building");
+    await page.click('[data-floor="1"]');
+    await page.waitForFunction(()=>!atlas.busy && atlas.level==="floor");
+    await page.click('#labels [data-place="0"]');
+    await page.waitForFunction(()=>!atlas.busy && atlas.level==="office");
+    await page.click('#labels [data-place="0"]');
+    await page.waitForFunction(()=>!atlas.busy && atlas.level==="room");
     assert.equal(await page.locator("#retireRoom").count(),0);
     assert(await page.evaluate(()=>quietRoom()&&!resting()));
     sleepRoom(true);

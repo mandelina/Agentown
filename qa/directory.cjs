@@ -62,7 +62,7 @@ host.stdout.once("data", async (data) => {
     assert.deepEqual(await page.evaluate(()=>roomSlots.slice(0,2)),before);
     await ask.click();
     await focus("q1",1);
-    await page.click("#home");
+    await page.click("#reset");
     await page.waitForFunction(()=>filter===-1 && !atlas.busy);
     await page.click("#labels button");
     await focus("q1",1);

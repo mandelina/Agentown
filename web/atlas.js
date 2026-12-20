@@ -5,6 +5,20 @@ const mapping = () => atlas.level !== "room";
 const officeName = i => ["새싹", "복숭아", "구름", "별빛", "딸기", "달빛"][i % 6] +
   " 사무실 " + String(i + 1).padStart(2, "0");
 const floorName = n => n + "층 " + floorNames[n];
+function loungeLink(floorControl = false) {
+  if (!world || inLounge()) return "";
+  return '<a href="#lounge" class="loungeLink"' + (floorControl ? ' data-floor="4"' : '') + '>' +
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="m3 7 9 6 9-6"/></svg>' +
+    floorName(4) + ' 바로가기 <span aria-hidden="true">→</span></a>';
+}
+document.addEventListener("click", e => {
+  const link = e.target.closest("a.loungeLink");
+  if (!link || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+  e.preventDefault();
+  if (modal.contains(link)) modal.close();
+  goLevel("floor", 4);
+});
 let roomSlots = [], buildingAlerts = [], focusedID = "", slotsSaved = true;
 let rawSlots = [], slotVersion = "";
 let dormant = {};
@@ -12,6 +26,7 @@ const resting = (id=selectedProject) => Object.hasOwn(dormant,id);
 const roomTitle = id => resting(id) ? dormant[id]+" · 휴면" : projectNames[id];
 const quietRoom = () => !mapping() && !list && filter===-1 && (resting() ||
   (loaded && !failed && selectedProject && !sessions.some(onFloor)));
+const cleaningRoom = (id=selectedProject) => personalMode && atlas.floor===3 && (projectNames[id] || dormant[id])==="project";
 function recommendation(s) {
   const title = [prefs.custom[s.ID]?.task, s.Title].join(" ");
   return recommendTitle(title);
@@ -103,7 +118,7 @@ function drawTrail() {
   const depth = parts.findIndex(([l]) => atlas.level === l);
   $("#trail").innerHTML = parts.slice(0, depth + 1).map(([l, name]) =>
     '<button data-level="' + l + '"' + (l === atlas.level ? ' disabled aria-current="location"' : "") +
-    ' title="' + esc(name) + '">' + esc(name) + "</button>").join('<span>›</span>');
+    ' title="' + esc(name) + '">' + esc(name) + "</button>").join('<span>›</span>') + loungeLink();
 }
 function drawAtlas() {
   const entries = places(), building = atlas.level === "building", floor = atlas.level === "floor";
@@ -177,12 +192,13 @@ async function travel(level, prepare, target) {
     if (animate) await world.glide(inward, true, target);
     const fromLounge = inLounge();
     atlas.level = level;
+    pausedCharacter = null;
     focusedID = "";
     filter = -1;
     page = 0;
     list = false;
     commit();
-    if (inLounge() || fromLounge)
+    if (level === "building" || inLounge() || fromLounge)
       history.replaceState(null, "", location.pathname + (inLounge() ? "#lounge" : level === "room" ? "#" + selectedProject : "#building"));
     world?.reset();
     render();
@@ -216,7 +232,7 @@ function enterProject(id, floor, showList = false, target, ref) {
         await Promise.all([change ? projectPrefs(id) : prefs, projectData(id, "sessions")]);
       if (!Array.isArray(data)) throw Error();
       if (visiting && !data.some(s => s.ID === ref.ID && s.Status === 0)) {
-        notice("이 치이는 작업을 마쳤거나 자리를 옮겼어요.");
+        notice("이 세션은 작업을 마쳤거나 자리를 옮겼어요.");
         return;
       }
       if (change && selectedProject && !resting()) {
@@ -231,9 +247,9 @@ function enterProject(id, floor, showList = false, target, ref) {
       atlas.floor = floor;
       list = showList && !resting(id);
       if (showList && ref?.status != null) filter = ref.status;
+      if (change || location.hash !== "#"+id) history.replaceState(null, "", "#" + id);
       if (change) {
         selectedProject = id;
-        history.replaceState(null, "", "#" + id);
         sessions = [];
         prefs = next;
         loaded = false;
@@ -257,9 +273,9 @@ function drawDormant() {
   $("#home").classList.add("active");
   $("#log").classList.remove("active");
   for(const k of ["auto","chat","edit","moveRoom"]) $("#"+k).disabled=true;
-  $("#locationInfo").innerHTML='<div><h1>휴면 중</h1><small>'+esc(officeName(Math.floor(slot/6)))+' · '+(slot%6+1)+'번 방</small></div><button data-floor="4">4층 읽어주세요</button>';
+  $("#locationInfo").innerHTML='<div><h1>휴면 중</h1><small>'+esc(officeName(Math.floor(slot/6)))+' · '+(slot%6+1)+'번 방</small></div>'+loungeLink(true);
   $("#controls").innerHTML='<div class="sleepCard"><small>휴면 중  ·  Zzz</small><h2>'+esc(dormant[id])+'</h2>'+
-    '<p>고양이가 낮잠을 자는 동안 청소 로봇이 방을 돌봐요.</p>'+
+    '<p>'+(cleaningRoom() ? '담당 캐릭터가 청소 로봇과 함께 리뷰실을 청소해요.' : '고양이가 낮잠을 자는 동안 청소 로봇이 방을 돌봐요.')+'</p>'+
     '<p>최근 7일의 최신 기록 100개 안에 이 프로젝트의 세션이 없어요. 세션이 다시 보이면 이 자리에서 방이 열려요.</p>'+
     (world ? '<button data-level="building">건물로 돌아가기</button>' :
       '<select id="project" aria-label="프로젝트">'+roomSlots.filter(Boolean).map(key=>
@@ -275,7 +291,7 @@ function drawDormant() {
   $("#retireRoom").disabled=failed || !slotsSaved || slot<0;
   $("#retireRoom").onclick=()=>confirmRetirement(id,slot,slotVersion);
   $("#hint").hidden=false;
-  $("#hint").textContent=failed ? "로컬 연결이 끊겼어요" : "쉿, 고양이가 자고 있어요";
+  $("#hint").textContent=failed ? "로컬 연결이 끊겼어요" : cleaningRoom() ? "리뷰실 청소 중" : "쉿, 고양이가 자고 있어요";
   world?.sync();
 }
 function confirmRetirement(id,slot,version) {

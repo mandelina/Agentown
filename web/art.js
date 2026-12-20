@@ -212,7 +212,20 @@ function room() {
   r(426, 226, 13, 4, "#a09ca8");
   r(425, 241, 3, 2, light);
   r(431, 241, 10, 2, dark);
-  if (prefs.cat) {
+  if (personalMode && quietRoom() && cleaningRoom()) {
+    const cleaner = document.createElement("canvas");
+    cleaner.width = cleaner.height = 240;
+    portrait(cleaner.getContext("2d"),0,true);
+    c.drawImage(cleaner,174,98,116,116);
+    at(230,184,()=>{
+      c.rotate(0.59);
+      box(-38,-2,85,5,"#c98856");
+    });
+    box(249,208,43,6,white);
+    box(248,203,44,7,"#68cfc0");
+    box(167,183,25,23,"#ff9fb8");
+    for (let i=0;i<4;i++) oval(169+7*i,182-i%2*4,6,5,white);
+  } else if (prefs.cat) {
     at(190, 316, () => {
       oval(0, 0, 19, 4, "#78354144");
       oval(2, -6, 13, 9, dark);
@@ -283,23 +296,3 @@ function desk(i, x, y, t) {
     }
   });
 }
-const names = [
-  "치이카와",
-  "하치와레",
-  "우사기",
-  "모몽가",
-  "랏코",
-  "쿠리만쥬",
-  "시사",
-  "헌책방",
-];
-const palette = [
-  "#ffaebe",
-  "#8dcbed",
-  "#ffdb64",
-  "#c2a3e8",
-  "#ffadb1",
-  "#c3da86",
-  "#ffb35d",
-  "#f4a7c8",
-];

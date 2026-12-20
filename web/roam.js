@@ -14,6 +14,7 @@ function loungeLife(guests, previous) {
   const greetingRange = 4.15*scale;
   const dist = (p,q) => Math.hypot(p.x-q.x,p.z-q.z);
   const friends = new Map();
+  let paused;
   const randomSpot = () => ({x:Math.random()*15-7.5,z:Math.random()*8.1-5.1});
   const stations = [
     {x:0,z:2.9,action:0}, {x:-5.1,z:2.75,action:0}, {x:4.8,z:2.8,action:0},
@@ -74,7 +75,7 @@ function loungeLife(guests, previous) {
   function choose(a) {
     if (a.cooldown<=0) {
       for (const b of friends.values()) {
-        if (a===b || b.partner || b.cooldown>0 || b.goal || Math.random()>0.32) continue;
+        if (a===b || b===paused || b.partner || b.cooldown>0 || b.goal || Math.random()>0.32) continue;
         if (invite(a,b)) return;
       }
     }
@@ -160,7 +161,7 @@ function loungeLife(guests, previous) {
     a.wait=3.4+Math.random()*4;
     if (a.cooldown>0) return;
     for (const b of friends.values()) {
-      if (a===b || b.goal || b.cooldown>0 || b.partner || dist(a,b)>4.8*scale) continue;
+      if (a===b || b===paused || b.goal || b.cooldown>0 || b.partner || dist(a,b)>4.8*scale) continue;
       if (Math.abs(a.z-b.z)<0.8*scale && count<=8 && (count===2 || Math.random()<0.4)) {
         const left=a.x<b.x?a:b, right=left===a?b:a;
         left.action=3; right.action=4;
@@ -196,10 +197,19 @@ function loungeLife(guests, previous) {
     a.x+=dx*step; a.z+=dz*step;
     return false;
   }
-  function advance(dt,hold) {
+  function advance(dt,hold,selection) {
     const held=friends.get(hold), walkers=[];
+    paused=friends.get(selection);
+    // End a shared activity so the other guest can keep playing independently.
+    if (paused?.partner) {
+      for (const friend of [paused,paused.partner]) {
+        friend.partner=friend.goal=null;
+        friend.action=5;
+        friend.wait=1;
+      }
+    }
     for (const [key,a] of friends) {
-      if (key===hold || a.partner && held===a.partner) continue;
+      if (a===paused || key===hold || a.partner && held===a.partner) continue;
       a.cooldown-=dt;
       if (a.action===following) continue;
       if (a.action===leading) {

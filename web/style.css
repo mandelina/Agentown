@@ -521,9 +521,10 @@ section {
   font-size: 12px;
   padding: 5px 9px;
 }
-#labels .chosen {
+#labels .chosen, #labels .paused {
   outline: 3px solid #8060e9;
 }
+#labels .paused {z-index:3}
 #hint {
   position: absolute;
   bottom: 18px;
@@ -1043,8 +1044,22 @@ section[data-room="map"] #scene {cursor:grab}
 #extras {margin-top:auto;padding-top:12px;border-top:1px solid #eeeaf6}
 #extras summary {text-align:center;font-size:14px;cursor:pointer;color:#63548b;padding:8px}
 #extras button {width:100%;margin-top:6px}
+dialog:has(#modelGallery) {width:min(1240px,96vw);background:#fffdfb;padding:clamp(12px,2vw,26px)}
+.modelOptions {display:flex;align-items:center;gap:6px;margin:8px 0 16px;color:#72678d;font-size:14px}
+.modelOptions span {margin-right:auto}
+.modelOptions button {padding:7px 14px;border-radius:20px}
+.modelOptions [aria-pressed="true"] {color:white;background:#7254cf}
+.models {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(6px,1vw,14px)}
+.models figure {margin:0;padding:6px 0 14px;border-radius:18px;background:color-mix(in srgb,var(--accent) 18%,white);text-align:center}
+.models canvas {display:block;width:100%;height:auto;aspect-ratio:7.8/4.6}
+.models figcaption {font-weight:750;color:#4f425b;font-size:15px}
+.models figcaption::before {content:"";display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--accent);margin-right:6px}
+@media(max-width:870px){.models {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.models {grid-template-columns:1fr}}
 #floorPin {width:100%;margin:6px 0}
 .sessionRow.focused {background:#f2eeff;border-radius:14px}
+.sessionRow.paused {background:#eee8ff;border-radius:14px;box-shadow:inset 0 0 0 2px #ad95ee}
+.sessionRow.paused .item {background:transparent}
 .nextAlert {color:#6844c8;font-size:13px}
 @media(max-width:1050px){
   header {gap:5px;padding:0 10px}
@@ -1160,6 +1175,8 @@ header {display:contents}
 #primaryBar {position:sticky;top:0;z-index:10;height:76px;background:white}
 #primaryBar strong,#primaryBar #source,#primaryBar #edit {white-space:nowrap;flex:none}
 #primaryBar strong {font-size:20px}
+#primaryBar #brand {padding:0;background:transparent;color:inherit;flex:none}
+#primaryBar #brand:hover {color:#6342c3}
 #overview {flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:12px;flex-direction:row;padding:0;height:auto;background:transparent;border:0}
 #overview nav {display:flex;flex-wrap:nowrap;order:0;gap:8px;height:auto;flex:none;width:auto}
 #overview button {height:44px;padding:8px 13px;gap:6px}
@@ -1281,10 +1298,26 @@ dialog:has(#statusProjects[data-kind="0"]) {width:min(490px,94vw)}
 
 #locationInfo button[data-floor="4"] {background:#ffe9f1;border-color:#f6ccd9;color:#b23766;font-weight:700;opacity:1}
 #locationInfo button[data-floor="4"][aria-pressed=true] {background:#e45787;color:white}
+.loungeLink {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  padding:8px 11px;border-radius:11px;border:1px solid #f6ccd9;
+  background:#ffe9f1;color:#a82c54;font-size:13px;font-weight:700;
+  text-decoration:none;white-space:nowrap;
+}
+.loungeLink:hover,.loungeLink:focus-visible {background:#ffdae7;border-color:#e989a8}
+.loungeLink svg {width:16px;height:16px}
+.noticeBoard .loungeLink {width:100%;margin-bottom:9px}
+#trail .loungeLink {display:none}
+section:fullscreen #trail .loungeLink {display:inline-flex;padding:6px 8px}
+#trail .loungeLink span {color:inherit}
+@media(max-width:680px){
+  #locationInfo .loungeLink {width:100%}
+  section:fullscreen #trail .loungeLink {font-size:10px;padding:4px;gap:3px}
+}
 section[data-room="lounge"] {background:linear-gradient(#fff0ee,#ffe3ed)}
 section[data-room="lounge"] #labels button {background:#fffafc;border:1px solid #ed9eb7;padding:6px 10px;color:#703b52;max-width:20%}
 section[data-room="lounge"] #labels button span {font-size:11px;color:#b34469;max-width:100%}
-section[data-room="lounge"] #labels[data-crowded="yes"] button:not(:focus-visible):not(.chosen) {opacity:0;pointer-events:none}
+section[data-room="lounge"] #labels[data-crowded="yes"] button:not(:focus-visible):not(.chosen):not(.paused) {opacity:0;pointer-events:none}
 section[data-room="lounge"] #labels button.chosen {z-index:4;outline:3px solid #de507e}
 .loungeTop,.guestName,.loungePin {display:flex;align-items:center;gap:7px}
 .loungeTop {justify-content:space-between}
@@ -1301,7 +1334,12 @@ section[data-room="lounge"] #labels button.chosen {z-index:4;outline:3px solid #
 .guestName b {color:#ac3461;font-size:13px}
 .guestName small {margin-left:auto;white-space:nowrap}
 .guestLetter small {font-size:12px;font-weight:500;color:#746685}
-#loungeList .noticeRow:hover {background:#fff6fa}
+#loungeList .noticeRow.chosen {
+  background:#ffe6ef;border-color:#de507e;
+}
+#loungeList .chosen .guestLetter {background:transparent}
+#loungeList .noticeRow.paused {background:#eee8ff;border-color:#ad95ee}
+section[data-room="lounge"]:has(#labels .chosen) #scene {cursor:pointer}
 .loungeEmpty {background:#fff2f7;border-radius:18px;padding:20px;line-height:1.65;color:#884360;font-size:14px}
 @media(max-width:1270px){#locationInfo:has(nav)>div{display:none}}
 @media(max-width:680px){

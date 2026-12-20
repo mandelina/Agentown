@@ -40,6 +40,9 @@ host.stdout.once("data", async (data) => {
     const url=data.toString().trim();
     await page.goto(url);
     await page.waitForFunction(()=>discovered && !failed && !atlas.busy);
+    assert.equal(await page.title(), "Agentown");
+    assert.equal(await page.locator("#primaryBar strong").innerText(), "Agentown");
+    assert.match(await page.locator('link[rel="icon"]').getAttribute("href"), /^data:image\/png;base64,/);
     await page.setViewportSize({width:1350,height:850});
     const floor=page.locator('#labels [data-place="3"]');
     await floor.hover();
@@ -70,11 +73,22 @@ host.stdout.once("data", async (data) => {
     const reduced=await coords();
     await page.waitForTimeout(400);
     assert.deepEqual(await coords(),reduced);
+    const webTag = page.locator('#labels button').filter({hasText:"Web"});
+    await webTag.hover();
+    assert.equal(await page.locator('#loungeList .chosen .guestLetter > b').innerText(), "문서 작성");
+    await page.mouse.move(0,0);
+    assert.equal(await page.locator('#loungeList .chosen').count(), 0);
+    const sessionTag = page.locator("#labels button").filter({hasText:"BabyOffice"});
+    const body = await sessionTag.boundingBox();
+    await page.mouse.click(body.x + body.width/2, body.y + body.height + 40);
+    await page.mouse.move(0,0);
+    assert.equal(await page.locator("#loungeList .paused").getAttribute("data-guest"),await sessionTag.getAttribute("data-guest"));
+    assert.deepEqual(opened,[]);
     await page.emulateMedia({reducedMotion:"no-preference"});
     await letters.filter({hasText:"문서 작성"}).locator(".answerPreview").hover();
     await page.waitForSelector("#replyBubble");
     assert(!requests.includes("mark-read"));
-    await page.locator("#labels button").filter({hasText:"BabyOffice"}).click();
+    await sessionTag.click();
     await page.waitForTimeout(400);
     assert.deepEqual(opened,[thread]);
     await page.check("#loungePin");
@@ -124,16 +138,47 @@ host.stdout.once("data", async (data) => {
     assert(await page.isChecked("#loungePin"));
     for(let i=0;i<9;i++)add("new"+i,"Demo","새 소식 "+i,"task_complete");
     await ready(9);
+    // All nine letters have the same project name. Hit the mesh, not its tag.
+    await page.click("#pauseWalk");
+    const readCount = requests.filter(r=>r==="mark-read").length;
+    for (const i of [1, 4]) {
+      const tag = page.locator("#labels button").nth(i);
+      const title = await tag.getAttribute("title");
+      const bounds = await tag.boundingBox();
+      await page.mouse.move(bounds.x + bounds.width/2, bounds.y + bounds.height + 40);
+      const chosen = page.locator("#loungeList .noticeRow.chosen");
+      await chosen.waitFor();
+      assert.equal(await chosen.count(), 1);
+      assert.equal("Demo · " + await chosen.locator(".guestLetter > b").innerText(), title);
+      assert.equal(await tag.evaluate(el=>el.classList.contains("chosen")), true);
+      if (i === 1) {
+        await page.screenshot({path:"build/lounge-hover.png"});
+        await page.mouse.click(bounds.x + bounds.width/2, bounds.y + bounds.height + 40);
+      }
+      await page.mouse.move(0,0);
+      assert.equal(await chosen.count(), 0);
+      assert.equal(await page.locator("#loungeList .paused").getAttribute("data-guest"),await letters.nth(1).getAttribute("data-guest"));
+    }
+    await page.click("#pauseWalk");
+    assert.equal(requests.filter(r=>r==="mark-read").length, readCount);
     await letters.nth(4).hover();
     assert.equal(await page.locator("#labels .chosen").getAttribute("data-open"),"4");
-    const held=(await coords())[4];
+    const positions=await coords();
     await page.waitForTimeout(3000);
-    assert.deepEqual((await coords())[4],held);
+    assert.deepEqual((await coords())[4],positions[4]);
+    assert.deepEqual((await coords())[1],positions[1]);
+    assert.notDeepEqual(await coords(),positions);
+    await page.mouse.move(0,0);
+    const selected = await page.locator("#labels .paused").boundingBox();
+    await page.mouse.click(selected.x + selected.width/2, selected.y + selected.height + 40);
+    assert.equal(await page.locator("#loungeList .paused").count(),0);
     assert.equal(await page.locator("#loungeList .noticeRow").count(),9);
     for (const width of [1100,961,390,320,1350]) {
       await page.setViewportSize({width,height:850});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
     }
+    // Resizing clears the WebGL buffer until the next throttled render.
+    await page.waitForTimeout(250);
     await page.screenshot({path:"build/lounge-many.png"});
     await page.uncheck("#loungePin");
     await page.waitForFunction(()=>!loungePinned&&!pinSaving);
@@ -146,6 +191,18 @@ host.stdout.once("data", async (data) => {
     await page.setViewportSize({width:390,height:800});
     await page.click('#locationInfo [data-floor="4"]');
     await ready(9);
+    await page.click('[data-floor="1"]');
+    await page.waitForFunction(()=>!atlas.busy&&atlas.level==="floor");
+    await page.click('#overview [data-filter="7"]');
+    await page.click('dialog a[href="#lounge"]');
+    await ready(9);
+    assert.equal(await page.locator("dialog[open]").count(),0);
+    await page.click('[data-floor="2"]');
+    await page.waitForFunction(()=>!atlas.busy&&atlas.level==="floor");
+    await page.click("#full");
+    await page.click('#trail a[href="#lounge"]');
+    await ready(9);
+    assert(await page.evaluate(()=>!!document.fullscreenElement));
     assert.deepEqual(errors,[]);
     console.log("PASS shared lounge, tower, across floors, preview, link, pin, read, empty, new mail, return");
   } finally {await browser?.close();host.kill()}

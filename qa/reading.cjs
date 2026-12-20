@@ -48,7 +48,8 @@ host.stdout.once("data", async (data) => {
     const rect = await page.locator("#labels button").boundingBox();
     await page.mouse.click(rect.x+rect.width/2,rect.y+rect.height+40);
     await page.waitForTimeout(700);
-    assert.deepEqual(calls,[id,id,id]);
+    assert.deepEqual(calls,[id,id]);
+    assert.equal(await page.locator(".sessionRow.paused .readNow").count(),1);
     assert.equal(await page.locator("dialog[open]").count(),0);
     assert(await page.evaluate(()=>!!people[0].Unread));
     await page.click(".sessionDetail");

@@ -45,7 +45,7 @@ function connectionDialog() {
     '<p>같은 폴더나 상위·하위 폴더에 Codex 기록이 있으면 Orca의 Codex 에이전트는 위 현황에만 집계해요. 제목이나 시각으로 추측해 다른 대화에 연결하지 않아요.</p>' +
     '<p>Orca 전용 캐릭터는 상태만 보여요. 확인 대기는 질문이나 승인 요청일 수 있어요. 답변과 승인은 Orca에서 진행하세요.</p>' +
     '<details><summary>로컬 Codex 기록과 계정 구분</summary><p>최근 7일에 수정된 로그 최대 100개를 확인합니다. GPT 옆 코드는 로컬 로그의 계정 식별자를 변환한 값이에요. 계정 정보가 없으면 코드를 표시하지 않아요.</p>' +
-    '<p>Windows에서 Codex 읽음 기록이 있는 편지는 양쪽 앱에 읽음 상태를 반영해요. 기록이 없는 편지는 BabyOffice에서만 처리해요. 프로젝트를 바꾸면 자동 협업이 중지됩니다.</p></details>');
+    '<p>Windows에서 Codex 읽음 기록이 있는 편지는 양쪽 앱에 읽음 상태를 반영해요. 기록이 없는 편지는 Agentown에서만 처리해요. 프로젝트를 바꾸면 자동 협업이 중지됩니다.</p></details>');
   const toggle = $("#toggleOrca");
   toggle.onclick = async () => {
     const enabled = toggle.dataset.action === "on";

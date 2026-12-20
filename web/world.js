@@ -263,7 +263,7 @@ function createWorld() {
       ])
         if (!specialRoom() || x !== 10 || z !== 6) plant(p, x, z, s);
     if (quietRoom()) {
-      sleepyCorner(p);
+      quietCorner(p,cleaningRoom());
       return;
     }
     if (inLounge()) {
@@ -312,320 +312,46 @@ function createWorld() {
       }
     }
   }
-  const skins = new Map(),
-    parts = new Map();
-  const ink = new T.MeshBasicMaterial({ color: "#493035", side: T.BackSide });
-  const coat = [
-    "#fffdfc",
-    "#fffefd",
-    "#ffefc7",
-    "#fffeff",
-    "#fff1d4",
-    "#fff5e7",
-    "#fff6dd",
-    "#ffece4",
-  ];
-  const cap = (b) => (b ? "#78a7c1" : "#acdced");
-  // Use a continuous texture across the cheeks, with a separate back hemisphere.
-  function shape(type) {
-    if (parts.has(type)) return parts.get(type);
-    const geo = new T.SphereGeometry(
-      1,
-      type === "head" ? 64 : 28,
-      type === "head" ? 40 : 20,
-    );
-    const { position: v, uv } = geo.attributes;
-    let colors = [];
-    for (let i = 0; i < v.count; i++) {
-      let x = v.getX(i),
-        y = v.getY(i),
-        z = v.getZ(i);
-      if (type === "head") {
-        let w = 1 - 0.045 * y;
-        x *= w;
-        z *= w;
-        if (y < 0) y *= 1 - 0.08 * y * y;
-        const back = uv.getX(i) > 0.5;
-        const cheek = x * (0.82 + 0.18*x*x);
-        uv.setXY(i, back ? 0.75 - cheek * 0.229 : 0.25 + cheek * 0.229, 0.5 + y * 0.39);
-      }
-      if (type === "catEar") {
-        x *= 1 - 0.62 * y;
-        z *= 1 - 0.58 * y;
-      }
-      if (type === "body") {
-        x *= 1 + 0.08 * y;
-        z *= 1 + 0.16 * y;
-      }
-      if (type === "bunny") {
-        x *= 1 + 0.17 * y;
-        z *= 1 + 0.13 * y;
-      }
-      v.setXYZ(i, x, y, z);
-      let a = Math.pow(
-        Math.max(0, 0.43 - y * 0.63 - z * 0.36 - x * 0.12),
-        1.65,
-      );
-      colors.push(1 - 0.13 * a, 1 - 0.29 * a, 1 - 0.25 * a);
-    }
-    geo.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
-    parts.set(type, geo);
-    return geo;
-  }
-  function face(k, big, blink) {
-    const key = [k, big, blink].join();
-    if (!skins.has(key)) {
-      const map = tex(1024, (g) => {
-        g.fillStyle = coat[k];
-        g.fillRect(0, 0, 1024, 1024);
-        g.translate(256, 512);
-        g.scale(5.15, 11.2);
-        if (k === 1) {
-          g.fillStyle = cap(big);
-          let hair = new Path2D(
-            "M-50 -54H150V-15H41Q19 -6 0 -19Q-19 -6 -41 -15H-50Z",
-          );
-          g.fill(hair);
-          if (big) {
-            g.lineWidth = 1.45;
-            g.strokeStyle = "#442b30";
-            g.stroke(hair);
-          }
-        }
-        if (k === 5) {
-          let fade = g.createRadialGradient(0, -36, 4, 0, -36, 18);
-          fade.addColorStop(0, "#df9163");
-          fade.addColorStop(1, "#edb79900");
-          g.fillStyle = fade;
-          g.fillRect(-23, -50, 46, 35);
-        }
-        expression(g, k, big, blink);
-      });
-      map.anisotropy = 4;
-      skins.set(key, new T.MeshBasicMaterial({ map, vertexColors: true }));
-    }
-    return skins.get(key);
-  }
-  function plush(p, type, x, y, z, w, h, d, col, line = 0.052) {
-    if (typeof col === "string") {
-      if (!skins.has(col))
-        skins.set(
-          col,
-          new T.MeshBasicMaterial({ color: col, vertexColors: true }),
-        );
-      col = skins.get(col);
-    }
-    const geo = shape(type),
-      m = mesh(p, geo, col, x, y, z, w, h, d);
-    if (line)
-      mesh(m, geo, ink, 0, 0, 0, 1 + line / w, 1 + line / h, 1 + line / d);
-    return m;
-  }
-  function actor(s, i, x, z) {
-    const a = group(room3, x, 0, z),
-      body = group(a),
-      k = s.color,
-      b = s.big,
-      fur = coat[k];
-    shade(a, 0, 0, 3.1, 2.1);
-    const feet = [],
-      arms = [];
-    const dressed = wearsBib(k, b);
-    plush(
-      body,
-      "body",
-      0,
-      1.105,
-      0,
-      1.055,
-      0.945,
-      1.035,
-      dressed ? palette[k] : fur,
-    );
-    if (dressed) {
-      plush(body, "round", 0, 0.86, 0.735, 0.62, 0.49, 0.345, "#fffdfa", 0.018);
-      for (let j of [-1, 1])
-        plush(
-          body,
-          "round",
-          j * 0.065,
-          0.72,
-          1.068,
-          0.085,
-          0.125,
-          0.02,
-          palette[k],
-          0,
-        ).rotation.z = -j * 0.65;
-    }
-    const skull = group(body, 0, 1.84, 0);
-    const head = plush(
-      skull,
-      "head",
-      0,
-      0,
-      0,
-      1.27,
-      1.09,
-      1.145,
-      face(k, b, false),
-      0.064,
-    );
-    for (let j of [-1, 1]) {
-      feet.push(
-        plush(
-          body,
-          "round",
-          j * (b ? 0.32 : 0.41),
-          0.19,
-          0.28,
-          0.18,
-          0.24,
-          0.235,
-          fur,
-          0.041,
-        ),
-      );
-      arms.push(
-        plush(body, "round", j * 0.935, 1, 0.55, 0.165, 0.195, 0.173, fur, 0.043),
-      );
-      if (k === 0 || k === 3) {
-        let m = k === 3;
-        plush(
-          skull,
-          "round",
-          j * (m ? 0.715 : 0.66),
-          m ? 0.96 : 1.04,
-          m ? 0.015 : -0.035,
-          m ? 0.304 : 0.191,
-          m ? 0.295 : 0.213,
-          0.185,
-          fur,
-          0.056,
-        );
-        if (m)
-          plush(
-            skull,
-            "round",
-            j * 0.73,
-            0.96,
-            0.157,
-            0.127,
-            0.135,
-            0.045,
-            "#c2dfed",
-            0,
-          );
-      }
-      if (k === 1)
-        plush(
-          skull,
-          "catEar",
-          j * 0.69,
-          0.917,
-          0.02,
-          0.37,
-          0.396,
-          0.353,
-          cap(b),
-          0.05,
-        ).rotation.z = j * 0.02;
-      if (k === 2) {
-        const ear = group(skull, j * (b ? 0.222 : 0.19), b ? 1.37 : 1.055, 0);
-        ear.rotation.z = b ? 0.085 - j * 0.065 : -0.32;
-        plush(
-          ear,
-          "bunny",
-          0,
-          0,
-          0,
-          0.193,
-          b ? 0.738 : 0.315,
-          0.165,
-          fur,
-          0.048,
-        );
-        plush(
-          ear,
-          "bunny",
-          0,
-          0.018,
-          0.095,
-          0.096,
-          b ? 0.583 : 0.214,
-          0.084,
-          "#ffbdc0",
-          0,
-        );
-      }
-      if (k === 6)
-        for (let n = 0; n < 4; n++)
-          plush(
-            skull,
-            "round",
-            j * 1.158,
-            0.495 - n * 0.29,
-            0,
-            0.27,
-            0.27,
-            0.32,
-            "#f1bd86",
-            0.036,
-          );
-      if (k === 7) {
-        plush(
-          skull,
-          "round",
-          j * 0.7,
-          0.97,
-          0,
-          0.29,
-          0.31,
-          0.25,
-          "#d4f0ff",
-          0.039,
-        );
-        plush(
-          skull,
-          "round",
-          j * 0.97,
-          1,
-          0,
-          0.17,
-          0.19,
-          0.17,
-          "#d4f0ff",
-          0.034,
-        );
-      }
-      if (k === 5)
-        plush(skull, "round", j * 1.024, 0.59, 0, 0.13, 0.11, 0.14, fur, 0.035);
-    }
-    if (k === 7) plush(skull, "head", 0, 0, -0.22, 1.44, 1.2, 1.04, "#c0e1f2");
-    if (k === 4)
-      for (let n = 0; n < 21; n++) {
-        let f = n * 0.225 - 2.25;
-        plush(
-          skull,
-          "round",
-          1.307 * Math.sin(f),
-          1.06 * Math.cos(f),
-          0,
-          0.024,
-          0.069,
-          0.03,
-          "#836253",
-          0,
-        ).rotation.z = -f;
-      }
-    a.traverse((o) => {
+  const kit = createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,mint,cam,cookie});
+  function actor(s, i, x, z, parent = room3) {
+    const model = kit.actor(s,x,z,parent);
+    const {a} = model;
+    if (i != null) a.traverse((o) => {
       if (o.isMesh && o.material !== shadow) {
         o.userData.i = i;
         pick.push(o);
       }
     });
-    return { a, body, arms, feet, head, k, b, x, z, path: [], s };
+    return model;
+  }
+
+  // Use the room renderer and shared materials. The gallery never adds pick targets.
+  function drawModels(cards, big) {
+    const studio = new T.Scene();
+    const lens = new T.OrthographicCamera(-3.9,3.9,4.36,-0.24,0.1,30);
+    lens.position.z = 10;
+    const viewport = renderer.getViewport(new T.Vector4());
+    const width = Math.min(canvas.width, Math.floor(canvas.height * 7.8/4.6), 780);
+    const height = Math.round(width * 4.6/7.8);
+    const ratio = renderer.getPixelRatio();
+    try {
+      renderer.setViewport(0,0,width/ratio,height/ratio);
+      cards.forEach((card,color) => {
+        const {a} = actor({color,big},null,-1.94,0,studio);
+        const side = a.clone();
+        side.position.x = 1.94;
+        side.rotation.y = -Math.PI/2;
+        studio.add(side);
+        renderer.render(studio,lens);
+        card.width = width;
+        card.height = height;
+        card.getContext("2d").drawImage(canvas,0,canvas.height-height,width,height,0,0,width,height);
+        studio.clear();
+      });
+    } finally {
+      renderer.setViewport(viewport);
+      renderer.render(scene,cam);
+    }
   }
 
   function cookie(p) {
@@ -636,7 +362,13 @@ function createWorld() {
   }
   let ambient, napClock=0;
   const napAnimations=[];
-  function sleepyCorner(p,mini=false) {
+  function quietCorner(p,cleaning,mini=false) {
+    if (cleaning && kit.cleaningCorner) kit.cleaningCorner(p);
+    else sleepingCat(p);
+    cleaningRobot(p);
+    if (mini) p.scale.setScalar(0.31);
+  }
+  function sleepingCat(p) {
     const bed=group(p,-1.2,0,-0.45);
     bed.scale.setScalar(0.94);
     shade(bed,0,0,9.6,6.7);
@@ -683,6 +415,17 @@ function createWorld() {
       box(z,0,0,0,0.14,0.76,0.12,"#71559e").rotation.z=-0.8;
       return z;
     });
+    napAnimations.push(clock=>{
+      tummy.scale.y=1+0.065*Math.sin(clock*2.1);
+      head.position.y=1.11+0.057*Math.sin(clock*2.1);
+      tail.rotation.y=0.11*Math.sin(clock*1.6);
+      snores.forEach((z,i)=>{
+        z.position.y=4+i*0.78+0.16*Math.sin(clock*2-i);
+        z.scale.setScalar(0.75+i*0.11+0.14*Math.sin(clock*2-i));
+      });
+    });
+  }
+  function cleaningRobot(p) {
     const bot=group(p);
     shade(bot,0,0,4.4,3);
     ball(bot,0,0.39,0,1.42,0.41,1.38,"#478c90");
@@ -718,15 +461,7 @@ function createWorld() {
         track(s,t-0.26-i*0.125,0.26);
         s.scale.setScalar(0.77+0.5*Math.sin(clock*5+i*2));
       });
-      tummy.scale.y=1+0.065*Math.sin(clock*2.1);
-      head.position.y=1.11+0.057*Math.sin(clock*2.1);
-      tail.rotation.y=0.11*Math.sin(clock*1.6);
-      snores.forEach((z,i)=>{
-        z.position.y=4+i*0.78+0.16*Math.sin(clock*2-i);
-        z.scale.setScalar(0.75+i*0.11+0.14*Math.sin(clock*2-i));
-      });
     });
-    if (mini) p.scale.setScalar(0.31);
   }
   const meadow = new T.MeshBasicMaterial({transparent:true,depthWrite:false,map:tex(768,g=>{
     g.translate(384,384);
@@ -836,148 +571,7 @@ function createWorld() {
     a.props=new Map();
     return a;
   }
-  // Props are lazy and decorative. The character underneath is the click target.
-  function equip(a,action) {
-    if (a.action===action) return;
-    if (a.toy) a.toy.visible=false;
-    a.action=action;
-    let toy=a.props.get(action);
-    if (!toy) {
-      toy=group(action===3 || action===8 || action===5 || action===6 ? a.a : a.body,0,0.86,1.26);
-      a.props.set(action,toy);
-      if (action===0) cookie(toy);
-      if (action===1 || action===3) {
-        ball(toy,0,0,0,0.49,0.49,0.49,"#ffb530");
-        ball(toy,0,0,0,0.51,0.27,0.51,white);
-        heart(toy,0,0,0.51,0.19);
-      }
-      if (action===2) {
-        for (const side of [-1,1]) {
-          const cover=group(toy,side*0.47,0,0);
-          cover.rotation.y=side*0.4;
-          box(cover,0,0,0,1,1,0.14,"#8270cf",0.06);
-          box(cover,0,0.04,-0.12,0.93,0.98,0.11,cream);
-          heart(cover,0,0,0.08,0.27);
-        }
-      }
-      if (action===5) {
-        for (const side of [-1,1]) {
-          const note=group(toy,side*0.23,side*0.08,0);
-          ball(note,-0.13,0,0,0.2,0.14,0.1,"#9862cc");
-          box(note,0,0.32,0,0.09,0.64,0.08,"#9862cc");
-        }
-        box(toy,0,0.62,0,0.55,0.14,0.09,"#9862cc").rotation.z=0.32;
-      }
-      if (action===6) {
-        for (const y of [-0.24,0.24]) box(toy,0,y,0,0.59,0.12,0.09,"#648bd0");
-        box(toy,0,0,0,0.12,0.67,0.09,"#648bd0").rotation.z=-0.81;
-      }
-      if (action===8) heart(toy,0,0,0,0.7);
-    }
-    toy.visible=true;
-    a.toy=toy;
-  }
   let loungeClock=0;
-  function waddle(a, phase, blend = 1) {
-    const mix = (from, to) => from + (to - from) * blend;
-    const swing = Math.sin(phase), weight = Math.cos(phase);
-    // Linger on the split pose and lift only the foot crossing the other one.
-    const stride = swing * (1.3 - 0.3 * swing * swing);
-    const heading = a.body.rotation.y - angle;
-    const across = Math.sin(heading), profile = Math.abs(across);
-    // Narrow the stance in profile so the belly doesn't hide the far paw.
-    const stance = (a.b ? 0.32 : 0.41) * (1 - 0.67 * profile);
-    const lean = 0.115 * weight * blend;
-    const rise = mix(a.body.position.y, 0.11 + 0.075 * weight * weight + 0.15 * profile);
-    const cos = Math.cos(lean), sin = Math.sin(lean);
-    a.body.rotation.z = lean;
-    a.body.position.y = rise;
-    a.head.parent.rotation.z = mix(a.head.parent.rotation.z, -0.045 * weight);
-    a.feet.forEach((foot, j) => {
-      const side = j ? 1 : -1, step = side * stride;
-      const lift = Math.max(0, side * weight);
-      // Counter the torso's roll and bounce to keep the planted paw on the rug.
-      const x = mix(foot.position.x, side * stance - 0.115 * across);
-      const y = mix(foot.position.y, 0.31 + 0.105 * lift * lift) - rise;
-      const z = mix(foot.position.z, 0.20 * Math.cos(heading) + (0.32 + 0.16 * profile) * step);
-      foot.position.set(x * cos + y * sin, y * cos - x * sin, z);
-      foot.scale.set(mix(0.15, 0.18), mix(0.16, 0.24), mix(0.21, 0.235));
-      foot.rotation.x = -0.34 * step * blend;
-      const arm = a.arms[j];
-      arm.position.y = mix(arm.position.y, 1.14 + 0.09 * step);
-      arm.position.z = mix(arm.position.z, 0.61 - 0.10 * step);
-      arm.rotation.x = mix(arm.rotation.x, -step * 0.85);
-    });
-  }
-  function play(a,i,t,dt) {
-    const m=a.motion, action=m.action;
-    equip(a,action);
-    if (a.s.activity!==action) updateGuestAction(i,action);
-    const toy=a.toy, wave=Math.sin(t*4);
-    let facing=angle;
-    a.arms.forEach(arm=>{arm.rotation.x=0.8;});
-    if (walking(action)) {
-      facing=m.yaw;
-    } else if (action===0) {
-      const lift=Math.max(0,Math.sin(t*1.8));
-      toy.position.set(0.18,0.78+lift*0.63,1.32);
-      a.head.parent.rotation.x+=lift*(0.1+0.07*Math.sin(14*t));
-    } else if (action===1) {
-      const u=(t*0.72)%1;
-      toy.position.set(1.25*Math.cos(Math.PI*2*u),0.64+4*u*(1-u)*1.46,1.56);
-      toy.rotation.z=t*3;
-      a.head.parent.rotation.z=-0.13*toy.position.x;
-    } else if (action===3 || action===4) {
-      const left=action===3, phase=(3.2-m.wait)*0.68+2;
-      const u=phase%1, progress=Math.floor(phase)%2 ? 1-u : u;
-      const near=left?1-progress:progress;
-      facing=angle*0.75+(left?0.52:-0.52);
-      a.head.parent.rotation.z=(left?1:-1)*0.1*(1-near);
-      a.arms[left?1:0].position.y=1+near*0.6;
-      if (left) {
-        const gap=(m.partner.x-m.x)/loungeState.scale;
-        toy.position.set(0.83+progress*(gap-1.66),1.15+4*u*(1-u)*1.4,1.04+progress*(m.partner.z-m.z)/loungeState.scale);
-        toy.rotation.z=phase*4;
-      }
-    } else if (action===2) {
-      toy.rotation.x=-0.38;
-      toy.rotation.y=Math.sin(t)*0.13;
-      a.head.parent.rotation.x+=0.25+0.035*Math.sin(t*3);
-    } else {
-      toy.position.set(1.42,2.86+0.18*wave,0);
-      toy.quaternion.copy(cam.quaternion);
-      if (action===6) {
-        a.head.material=face(a.k,a.b,true);
-        a.head.parent.rotation.x+=0.4+0.06*wave;
-        a.body.position.y=-0.18+0.026*Math.sin(t*2);
-        toy.scale.setScalar(0.82+0.21*Math.sin(t*2));
-      } else if (action===5) {
-        a.body.rotation.z=wave*0.19;
-        a.body.position.y=Math.abs(wave)*0.4;
-        a.arms.forEach(arm=>arm.position.y=1.24+0.28*wave);
-      } else {
-        const dx=m.partner.x-m.x, dz=m.partner.z-m.z;
-        const bearing=Math.atan2(dx,dz)-angle;
-        const dir=Math.sin(bearing)>=0 ? 1 : -1;
-        // Turn toward each other, then wave and return the greeting a beat later.
-        facing=angle+dir*0.7*Math.acos(Math.cos(bearing));
-        const elapsed=Math.max(0,2.6-m.wait-(dir<0 ? 0.35 : 0));
-        const hello=Math.sin(Math.PI*Math.min(1,elapsed/2.15));
-        const flutter=Math.sin(elapsed*12);
-        const paw=a.arms[dir>0?0:1];
-        paw.position.x+=dir*0.42*hello;
-        paw.position.z+=0.53*hello;
-        paw.position.y+=(0.39+0.19*flutter)*hello;
-        a.head.parent.rotation.x+=0.22*hello*Math.sin(elapsed*6);
-        a.body.position.y+=0.11*hello*Math.abs(Math.sin(elapsed*6));
-        toy.position.set(dir*1.24*Math.cos(angle),2.62+elapsed*0.31,-dir*1.24*Math.sin(angle));
-        toy.scale.setScalar(hello*(0.85+0.12*flutter));
-      }
-    }
-    const delta=facing-a.facing;
-    a.facing+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*9);
-    a.body.rotation.y=a.facing;
-  }
   function desk3(x, z, i) {
     let a = group(room3, x, 0, z);
     shade(a, 0, 0, 6, 2.9);
@@ -1054,7 +648,7 @@ function createWorld() {
         const desk = group(unit, pos, 0.39, 0.6);
         if (entry.sleeping) {
           desk.position.z=0;
-          sleepyCorner(desk,true);
+          quietCorner(desk,cleaningRoom(entry.id),true);
           continue;
         }
         if (entry.floor === 4) {
@@ -1144,7 +738,7 @@ function createWorld() {
     }
     anchors = [];
     const key = JSON.stringify([
-      inLounge() ? loungeState.roster : null, !!quietRoom(), filter === readingRoom, filter === questionRoom,
+      inLounge() ? loungeState.roster : null, !!quietRoom(), quietRoom() && cleaningRoom(), filter === readingRoom, filter === questionRoom,
       people.map((s) => [s.ID, s.big, s.color, !!s.Unread, s.Status === questionRoom]),
       prefs.theme,
       prefs.rug,
@@ -1157,11 +751,6 @@ function createWorld() {
     if (key !== layout) {
       pointer = null;
       napAnimations.length=0;
-      if (!inLounge() && !quietRoom()) $("#hint").textContent = filter === readingRoom
-        ? "클릭하면 Codex 열기 · 목록에서 ‘읽었어요’를 누르면 자리로 돌아가요"
-        : filter === questionRoom ? (people.some(s => s.OrcaOnly) ? "말풍선을 눌러 요청이 온 앱을 확인하세요" : "말풍선을 눌러 Codex에서 답해 주세요")
-        : people.some(away) ? "빈자리 이름표를 눌러 질문이나 답변을 확인하세요"
-        : people.some(s => s.OrcaOnly) ? "Orca 캐릭터를 누르면 상태가 열려요" : "클릭하면 Codex 열기 · 드래그하면 이동";
       layout = key;
       build();
       crew = [];
@@ -1204,6 +793,7 @@ function createWorld() {
           prop.traverse((o) => {
             if (o.isMesh) {
               o.userData.i = i;
+              o.userData.question = filter === questionRoom;
               pick.push(o);
             }
           });
@@ -1383,23 +973,31 @@ function createWorld() {
     if (exact && dest.x === a.x && dest.z === a.z) a.path.push(dest);
   }
   let pointer = null;
-  function hitPlace(e) {
+  function hitObject(e) {
     cast(e);
-    return ray.intersectObjects(pick, false)[0]?.object.userData.i;
+    return ray.intersectObjects(pick, false)[0]?.object.userData;
   }
+  const hitPlace = e => hitObject(e)?.i;
   canvas.oncontextmenu = (e) => e.preventDefault();
   canvas.onpointerdown = (e) => {
     if (!e.isPrimary || ![0, 2].includes(e.button)) return;
+    if (inLounge()) highlightGuest(null);
     canvas.setPointerCapture(e.pointerId);
+    const target = hitObject(e);
     pointer = {
       id: e.pointerId,
       x: e.clientX,
       y: e.clientY,
       rotate: e.button === 2 || e.shiftKey,
-      hit: hitPlace(e),
+      hit: target?.i,
+      question: target?.question,
     };
   };
   canvas.onpointermove = (e) => {
+    if (!pointer && inLounge() && !atlas.busy && !modal.open && !e.buttons && e.pointerType !== "touch") {
+      const guest = crew[hitPlace(e)]?.s;
+      highlightGuest(guest ? guestKey(guest) : null, true);
+    }
     if (!pointer || pointer.id !== e.pointerId) return;
     let dx = e.clientX - pointer.x,
       dy = e.clientY - pointer.y;
@@ -1424,27 +1022,33 @@ function createWorld() {
         return;
       }
       const a = crew[pointer.hit];
-      if (pointer.drag) { if (!inLounge() && !away(a.s)) walk(a, cast(e)); }
-      else if (
-        a &&
-        Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 4
-      )
-        visit(a.s);
-    }
+      if (pointer.drag) {
+        if (a && !inLounge() && !away(a.s)) {
+          if (guestKey(a.s) === pausedCharacter) selectCharacter(null);
+          walk(a, cast(e));
+        }
+      } else if (a && Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 4) {
+        if (pointer.question || away(a.s)) visit(a.s);
+        else selectCharacter(a.s);
+      }
+    } else if (!pointer.rotate && !pointer.drag) selectCharacter(null);
     pointer = null;
   };
   canvas.onpointercancel = () => (pointer = null);
   $("#stage").onwheel = (e) => {
     e.preventDefault();
+    if (inLounge()) highlightGuest(null);
     magnify(destinationZoom * Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.045 : 0.0014)), e);
   };
   $("#plus").onclick = () => magnify(destinationZoom + 0.25);
   $("#minus").onclick = () => magnify(destinationZoom - 0.25);
   $("#zoom").onclick = reset;
-  $("#return").onclick = () =>
+  $("#return").onclick = () => {
+    selectCharacter(null);
     crew.forEach((a) => {
       if (!away(a.s)) walk(a, new T.Vector3(a.x, 0, a.z));
     });
+  };
   new ResizeObserver(camera).observe(canvas);
   let last = 0;
   function frame(t) {
@@ -1463,7 +1067,7 @@ function createWorld() {
       const held=$("#labels .chosen, #labels button:hover, #labels button:focus-visible");
       if (delta) {
         loungeClock+=delta;
-        loungeState.advance(delta,held ? guestKey(people[+held.dataset.open]) : null);
+        loungeState.advance(delta,held?.dataset.guest,pausedCharacter);
       }
       ambient?.(loungeClock);
     }
@@ -1474,11 +1078,12 @@ function createWorld() {
       button.style.top = (1 - v.y) * 50 + "%";
     });
     crew.forEach((a, i) => {
+      const frozen = pausedCharacter === guestKey(a.s);
       const p = a.a.position,
         goal = a.path?.[0],
         time = (a.motion ? loungeClock : t * 0.001) + i * 3;
       if (a.motion) p.set(a.motion.x,0,a.motion.z);
-      if (goal) {
+      if (goal && !frozen) {
         const len = p.distanceTo(goal);
         p.lerp(goal, Math.min(1, (dt * 4) / len));
         if (len < dt * 4 + 0.01) {
@@ -1486,38 +1091,16 @@ function createWorld() {
           a.path.shift();
         }
       }
-      if (!away(a.s)) {
+      if (!away(a.s) && (!frozen || !a.posed)) {
+        a.posed = true;
         if (a.bubble) {
           a.bubble.quaternion.copy(cam.quaternion);
           a.bubble.position.set(1.85 * Math.cos(angle), 2.05 + 0.12 * Math.sin(time * 3), -1.85 * Math.sin(angle));
         }
-        a.body.rotation.y = angle * 0.91 + Math.sin(time * 1.8) * 0.055;
-        a.body.rotation.z = 0;
-        a.body.position.y = 0.025 * Math.sin(time * 3);
-        a.feet.forEach((f, j) => {
-          f.position.set((j ? 1 : -1) * (a.b ? 0.32 : 0.41), 0.19, 0.28);
-          f.scale.set(0.15, 0.16, 0.21);
-          f.rotation.x = 0;
-          a.arms[j].position.set(j ? 0.935 : -0.935, 1, 0.55);
-          a.arms[j].rotation.x =
-            a.s.Status === 0
-              ? 0.65 + Math.sin(time * 10 + j * 3) * 0.32
-              : 0;
-        });
-        a.head.parent.rotation.x = 0;
-        a.head.parent.rotation.z =
-          0.034 * Math.sin(time * 1.6) + (a.k === 0 ? 0.078 : 0);
-        a.head.material = face(a.k, a.b, time % 4.3 < 0.12);
-        if (a.motion) play(a,i,time,dt);
-        if (a.motion && walking(a.motion.action)) waddle(a, a.motion.step, a.motion.walkBlend);
-        else if (goal) waddle(a, time * 9);
-        // A profile needs a level chin. Only look up toward the lens when facing it.
-        const heading=a.body.rotation.y-angle, look=Math.min(0.85,tilt*0.93);
-        a.head.parent.rotation.x-=look*(0.36+0.64*Math.max(0,Math.cos(heading)));
-        a.head.parent.rotation.z-=look*Math.sin(heading);
+        kit.pose(a,i,time,dt,goal,angle,tilt);
       }
       const v = p.clone();
-      v.y = a.b && a.k === 2 ? 4.69 : 3.84;
+      v.y = a.labelHeight || 3.84;
       if (a.motion) v.y *= a.a.scale.x;
       if (a.bubble) v.y += 0.42;
       v.project(cam);
@@ -1535,5 +1118,5 @@ function createWorld() {
     );
     return members.length;
   }
-  return { sync, meet, glide, reset, hitPlace };
+  return { sync, meet, glide, reset, hitPlace, drawModels };
 }

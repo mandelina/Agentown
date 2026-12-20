@@ -25,7 +25,7 @@ import (
 	"time"
 )
 
-//go:embed web
+//go:embed web/index.html web/app.js web/art.js web/atlas.js web/board.js web/lounge.js web/markers.js web/orca.js web/roam.js web/style.css web/three.js web/world.js web/LICENSE
 var web embed.FS
 
 type Session struct {
@@ -580,6 +580,7 @@ func main() {
 			mu.Unlock()
 		}
 	}()
+	themes := newThemes(store)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !allowedRequest(r, ln.Addr().String(), base) {
 			http.NotFound(w, r)
@@ -596,6 +597,9 @@ func main() {
 		defer mu.Unlock()
 		last = time.Now()
 		endpoint := strings.TrimPrefix(r.URL.Path, base)
+		if themes.serve(w, r, endpoint) {
+			return
+		}
 		switch endpoint {
 		case "lounge-start":
 			if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" {

@@ -6,7 +6,7 @@ const $ = (q) => document.querySelector(q),
     location.hostname === "127.0.0.1" &&
     /^\/[a-f0-9]{48}\/$/.test(location.pathname);
 if (!local) {
-  document.body.textContent = "설치한 Baby Office를 이 컴퓨터에서 실행하세요.";
+  document.body.textContent = "설치한 Agentown을 이 컴퓨터에서 실행하세요.";
   throw Error("Local app only");
 }
 let selectedProject = "",
@@ -99,7 +99,7 @@ async function discover(revision) {
   }
   if (waking) {
     if ($("#retireConfirm")) modal.close();
-    if (!mapping()) notice("치이가 돌아왔어요! "+names[selectedProject]+" 방을 다시 열었어요.");
+    if (!mapping()) notice(""+names[selectedProject]+" 방을 다시 열었어요.");
   }
   if (changed || failed) render();
 }
@@ -198,11 +198,12 @@ function draw(t) {
   }
   people.forEach((s, i) => {
     let [x, y] = positions()[i];
-    desk(i, x, y, t);
+    const tick = guestKey(s) === pausedCharacter ? 0 : t;
+    desk(i, x, y, tick);
     for (let j = 0; j < 3; j++)
       r(
         x - 6 + 5 * j,
-        y - 6 - (s.Status === 0 && j === t % 4 ? 2 : 0),
+        y - 6 - (s.Status === 0 && j === tick % 4 ? 2 : 0),
         3,
         3,
         s.Status === 0 ? "#bcffe8" : "#dcd6f4",
@@ -289,6 +290,45 @@ function openCharacter(s) {
   else goSession(s);
 }
 
+// Selection survives hover and list reordering, but belongs to the current room.
+let pausedCharacter = null;
+function syncSelection() {
+  for (const el of document.querySelectorAll("#labels .paused, .sessionRow.paused, #loungeList .paused"))
+    el.classList.remove("paused");
+  const index = pausedCharacter ? people.findIndex(s => guestKey(s) === pausedCharacter && !away(s)) : -1;
+  const tag = $("#labels").children[index];
+  if (!tag) pausedCharacter = null;
+  if (people.length) {
+    const action = pausedCharacter ? "한 번 더 누르면 다시 움직여요" :
+      inLounge() || filter === readingRoom ? "캐릭터를 누르면 편지 확인" : "캐릭터를 누르면 작업 확인";
+    const destination = people.some(s => s.OrcaOnly) ? "이름표로 세션·상태 열기" : "이름표로 Codex 열기";
+    $("#hint").textContent = !pausedCharacter && people.every(away)
+      ? "빈자리 이름표를 눌러 질문이나 답변을 확인하세요" : action.replace("캐릭터",personalMode ? "캐릭터" : "번호") + " · " + destination;
+  }
+  if (!tag) return;
+  const row = inLounge()
+    ? $("#loungeList").children[index]
+    : panel.querySelector('[data-character="' + tag.dataset.open + '"]')?.closest(".sessionRow");
+  tag.classList.add("paused");
+  row?.classList.add("paused");
+  return row;
+}
+async function selectCharacter(s) {
+  if (!s && !pausedCharacter) return;
+  if (inLounge()) highlightGuest(null);
+  else if (focusedID) {
+    focusedID = "";
+    $("#labels .chosen")?.classList.remove("chosen");
+    panel.querySelector(".focused")?.classList.remove("focused");
+  }
+  const key = s && guestKey(s);
+  pausedCharacter = key && key !== pausedCharacter ? key : null;
+  const row = syncSelection();
+  if (!row) return;
+  if (document.fullscreenElement) await document.exitFullscreen();
+  row.scrollIntoView({block:"nearest"});
+}
+
 const statusFilters = [[-1,"전체"],[0,"작업 중"],[4,"승인 요청"],[5,"질문 있어요"],[7,"읽어주세요"]];
 let projectCounts = {}, workingSessions = [];
 // Keep the same controls mounted across scene changes and background refreshes.
@@ -369,7 +409,7 @@ async function openStatusList(project, status) {
 function overview() {
   $("#locationInfo").innerHTML = "<div><h1>" + (filter === readingRoom ? "읽어주세요 · 편지방" :
     filter === questionRoom ? "질문 있어요 · 궁금이방" : orcaInfo.Enabled ? "에이전트 현황" : "Codex 세션 현황") +
-    "</h1><small>" + connectionText() + '</small></div>' + (world ? '<button data-floor="4">4층 읽어주세요</button>' : "");
+    "</h1><small>" + connectionText() + '</small></div>' + loungeLink(true);
 }
 function render() {
   refreshBoard();
@@ -540,6 +580,7 @@ function render() {
     "</p>";
   if ($("#roomReadAll")) $("#roomReadAll").onclick = () =>
     confirmReadAll(visible, projectNames[selectedProject] + " · " + floorName(atlas.floor), false);
+  syncSelection();
   paint();
 }
 function dialog(title, html) {
@@ -692,7 +733,7 @@ async function markLetterRead(s, button, hint) {
   button.disabled = false;
   const message = {
     codex: "Codex에서도 읽음으로 표시했어요.",
-    local: "BabyOffice에서만 읽음으로 표시했어요.",
+    local: "Agentown에서만 읽음으로 표시했어요.",
     skipped: "세션이 바뀌었어요. 최신 답변을 확인하세요.",
     unavailable: "Codex 읽음 상태를 확인하지 못했어요. 잠시 후 다시 시도하세요.",
     error: "읽음 상태를 저장하지 못했어요. 다시 시도하세요.",
@@ -732,7 +773,7 @@ function confirmReadAll(items, scope, returnToBoard) {
       else errors++;
     }
     const done = codex + local, stopped = batch.length - done - skipped - errors;
-    const message = ["읽음 " + done + "건", local && "BabyOffice에서만 " + local + "건",
+    const message = ["읽음 " + done + "건", local && "Agentown에서만 " + local + "건",
       skipped && "변경 등으로 제외 " + skipped + "건", errors && "실패 " + errors + "건",
       stopped && "중지 " + stopped + "건"].filter(Boolean).join(" · ");
     if (modal.open && status.isConnected) back();
@@ -864,9 +905,9 @@ function detail(i) {
         : "생성 시각 미상") +
       '</small></span></div><label>업무명 · 이 기기에서만 표시<input id="taskName" maxlength="60" placeholder="비워 두면 자동 표시" value="' +
       esc(prefs.custom[s.ID]?.task || "") +
-      '"></label><label>별명<input id="name" maxlength="14" placeholder="기본 캐릭터 이름 사용" value="' +
+      '"></label><label>별명<input id="name" maxlength="14" placeholder="기본 이름 사용" value="' +
       esc(prefs.custom[s.ID]?.name || "") +
-      '"></label>캐릭터 선택<div class="pick">' +
+      '"></label>표시 선택<div class="pick">' +
       names
         .map(
           (n, j) =>
@@ -878,16 +919,7 @@ function detail(i) {
             image(j, s.big) +
             n +
             "<span>" +
-            [
-              "치이카와",
-              "가르마",
-              "토끼",
-              "하늘다람쥐",
-              "해달",
-              "밤만쥬",
-              "시사",
-              "헌책방",
-            ][j] +
+            characterLabels[j] +
             "</span></button>",
         )
         .join("") +
@@ -964,23 +996,30 @@ window.onpointermove = (e) => {
   }
 };
 window.onpointerup = () => (drag = null);
-c = $("#logo").getContext("2d");
+// release.py also uses this 13 × 10 pattern for the macOS app icon.
+const logo = $("#logo");
+const logoContext = logo.getContext("2d");
+logoContext.fillStyle = "#7051df";
 [
-  "0010000000100",
-  "0001000001000",
-  "0011111111100",
+  "0000001000000",
+  "0000011100110",
+  "0000111110110",
+  "0001111111110",
+  "0011111111110",
   "0111111111110",
   "1110011100111",
-  "1110011100111",
-  "1111111111111",
-  "1011111111101",
-  "1001000001001",
-  "0011000001100",
+  "0110011100110",
+  "0111111111110",
+  "0011111111100",
 ].forEach((s, y) =>
   [...s].forEach((v, x) => {
-    if (+v) r(x, y, 1, 1, "#7051df");
+    if (+v) logoContext.fillRect(x, y, 1, 1);
   }),
 );
+const favicon = document.createElement("canvas");
+favicon.width = favicon.height = 16;
+favicon.getContext("2d").drawImage(logo, 1, 3);
+$('link[rel="icon"]').href = favicon.toDataURL();
 $("#edit").onclick = () => {
   dialog(
     "사무실 꾸미기",
@@ -1049,6 +1088,7 @@ document.onclick = (e) => {
 };
 function filterRoom(v) {
   focusedID = "";
+  pausedCharacter = null;
   if (list && (v === questionRoom || v === readingRoom)) {
     const target = sessions.find(s => v === questionRoom ? s.Status === questionRoom : s.Unread);
     if (target) return visit(target);
@@ -1064,15 +1104,15 @@ function filterRoom(v) {
 }
 $("#scene").onclick = (e) => {
   if (world || moved || e.button !== 0 || e.shiftKey) return;
-  let b = e.target.getBoundingClientRect();
-  people.forEach((s, i) => {
-    let [x, y] = positions()[i];
-    if (
-      Math.abs(x - ((e.clientX - b.left) * 480) / b.width) < 48 &&
-      Math.abs(y - 14 - ((e.clientY - b.top) * 336) / b.height) < 38
-    )
-      visit(s);
-  });
+  const b = e.target.getBoundingClientRect();
+  const px = (e.clientX - b.left) * 480 / b.width, py = (e.clientY - b.top) * 336 / b.height;
+  for (const [i, s] of people.entries()) {
+    const [x, y] = positions()[i];
+    if (filter === questionRoom && Math.hypot(px-x-27, py-y+37) <= 13) return visit(s);
+    if (Math.abs(x-px) < 48 && py > y-59 && py < y+24)
+      return away(s) ? visit(s) : selectCharacter(s);
+  }
+  selectCharacter(null);
 };
 $("#log").onclick = () => {
   if (inLounge() || resting()) return openGlobalStatus(-1);
@@ -1086,16 +1126,15 @@ $("#log").onclick = () => {
   page = 0;
   render();
 };
-$("#home").onclick = () => {
-  if (mapping() || atlas.floor !== 1) {
-    if (selectedProject) enterProject(selectedProject, 1);
-    else goLevel("building");
-    return;
-  }
+function showBuilding() {
+  if (world) return goLevel("building");
+  // Without WebGL, keep the existing office fallback.
+  if (atlas.floor !== 1 && selectedProject) return enterProject(selectedProject,1);
   list = false;
   filter = -1;
   render();
-};
+}
+$("#home").onclick = $("#brand").onclick = showBuilding;
 async function poll() {
   const revision = atlas.revision;
   try {
@@ -1185,6 +1224,7 @@ function applySessions(data) {
 async function start() {
   try {
     world = createWorld();
+    $("#models").hidden = !personalMode;
   } catch (e) {
     console.warn(e);
     $("#hint").textContent = "3D 가속을 사용할 수 없어 2D로 표시합니다.";
@@ -1202,6 +1242,76 @@ async function start() {
     if (!world && !document.hidden) draw(++tick);
   }, 230);
 }
+
+$("#themePicker").onclick = async () => {
+  dialog("표시 테마", '<div id="themeOptions">테마를 확인하고 있어요.</div>');
+  const options = $("#themeOptions");
+  let state;
+  try {
+    const r = await api("theme");
+    if (!r.ok) throw Error();
+    state = await r.json();
+  } catch {
+    options.textContent = "테마 상태를 확인하지 못했어요.";
+    return;
+  }
+  if (!options.isConnected) return;
+  const setup = state === "setup", open = state === "open";
+  options.innerHTML = '<h3>기본 · 번호 마커</h3><p>작업과 편지를 색상과 번호로 구분해요.</p>';
+  if (state === "standard") return;
+  options.innerHTML += open
+    ? '<h3>개인용 · 사용 중</h3><p>기본 테마로 돌아가면 개인용 테마가 잠깁니다.</p>'
+    : '<h3>개인용 · ' + (setup ? "처음 설정" : "잠김") + '</h3>' +
+      '<p>이 기기에서 직접 정한 비밀번호로 열 수 있어요. 앱 서버를 다시 시작하면 잠깁니다.</p>' +
+      '<label>개인용 비밀번호<input type="password" id="themePassword" maxlength="128" autocomplete="off"></label>' +
+      (setup ? '<label>비밀번호 확인<input type="password" id="themeRepeat" maxlength="128" autocomplete="off"></label><p>12자 이상 입력하세요. 비밀번호 복구 기능은 없습니다.</p>' : "");
+  options.innerHTML += '<button class="primary" id="applyTheme">' +
+    (open ? "잠그고 기본 테마로 전환" : setup ? "비밀번호 설정 후 개인용 열기" : "개인용 열기") +
+    '</button><p role="status"></p>';
+  const submit = $("#applyTheme"), status = options.querySelector('[role="status"]');
+  submit.onclick = async () => {
+    const password = $("#themePassword")?.value;
+    if (!open && [...password.trim()].length < 12) {
+      status.textContent = "비밀번호를 12자 이상 입력하세요.";
+      return;
+    }
+    if (setup && password !== $("#themeRepeat").value) {
+      status.textContent = "비밀번호가 일치하지 않아요.";
+      return;
+    }
+    submit.disabled = true;
+    const action = open ? "lock" : setup ? "setup" : "unlock";
+    try {
+      const r = await api("theme",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({action,password})});
+      if (r.ok) return location.reload();
+      status.textContent = r.status===429 ? "잠시 후 다시 시도하세요." :
+        r.status===403 ? "비밀번호를 확인하세요." : "설정할 수 없어요. 테마 메뉴를 다시 열어 주세요.";
+    } catch {
+      status.textContent = "앱 연결을 확인하세요.";
+    } finally {
+      submit.disabled = false;
+      options.querySelectorAll("input").forEach(el=>el.value="");
+    }
+  };
+  modal.addEventListener("close",()=>options.replaceChildren(),{once:true});
+};
+
+$("#models").onclick = () => {
+  dialog("캐릭터 도감",
+    '<div id="modelGallery"><div class="modelOptions"><span>정면 · 옆모습</span>' +
+    '<button aria-pressed="true">성장 후</button><button aria-pressed="false">아기</button></div>' +
+    '<div class="models">' + names.map((name,k) =>
+      '<figure style="--accent:'+palette[k]+'"><canvas aria-label="'+name+' 정면과 옆모습"></canvas>' +
+      '<figcaption>'+name+'</figcaption></figure>').join("") + '</div></div>');
+  const buttons = modal.querySelectorAll(".modelOptions button");
+  const show = i => {
+    buttons.forEach((b,j) => b.setAttribute("aria-pressed",i===j));
+    world.drawModels(modal.querySelectorAll(".models canvas"),i===0);
+  };
+  buttons.forEach((b,i) => b.onclick = () => show(i));
+  show(0);
+};
 
 function conflicts(group) {
   const map = new Map();

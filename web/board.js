@@ -33,7 +33,7 @@ function updateNotices(alerts, approvals) {
 function boardMarkup() {
   return '<div class="noticeBoard"><div class="top"><h2>전체 알림 <em></em></h2>' +
     '<select aria-label="알림 프로젝트"></select></div><div class="noticeTabs"></div>' +
-    '<button class="readAll" hidden></button>' +
+    loungeLink() + '<button class="readAll" hidden></button>' +
     '<div class="orcaPending"></div><div class="readStatus" role="status"></div><div class="noticeList"></div></div>';
 }
 function drawBoard(board) {

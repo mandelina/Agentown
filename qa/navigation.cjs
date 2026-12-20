@@ -57,17 +57,20 @@ host.stdout.once("data", async (data) => {
       y = rect.y + rect.height + 40;
     await page.mouse.click(x, y);
     await page.waitForTimeout(700);
-    assert.deepEqual(calls, [id, id, id]);
+    assert.deepEqual(calls, [id, id]);
+    assert.equal(await page.locator(".sessionRow.paused").count(), 1);
+    assert.equal(await page.locator("#labels .paused").count(), 1);
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 100, y + 120, { steps: 3 });
     await page.mouse.up();
     await page.waitForTimeout(700);
-    assert.equal(calls.length, 3);
+    assert.equal(calls.length, 2);
+    assert.equal(await page.locator(".sessionRow.paused").count(), 0);
     assert.equal(await page.locator("dialog[open]").count(), 0);
     await page.click(".sessionDetail");
     await page.waitForSelector("#chatLog article");
-    assert.deepEqual(calls, [id, id, id, "read"]);
+    assert.deepEqual(calls, [id, id, "read"]);
     await page.click("#close");
     fs.appendFileSync(
       idx,

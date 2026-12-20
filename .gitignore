@@ -52,3 +52,8 @@ Thumbs.db
 desktop.ini
 .idea/
 .vscode/
+
+# Local model studies and private theme state
+/studio/
+theme-lock-v1
+*.dmg
