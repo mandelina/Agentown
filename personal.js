@@ -191,6 +191,101 @@ function portrait(g, k, big) {
   g.restore();
 }
 
+const cleanerStory = "파자마파티즈가 다음 작업을 기다리며 방을 쓸고 닦아요.";
+const cleanerHint = "파자마파티즈가 청소 중이에요";
+const pajamaTeam = [
+  {job:"cloth", color:"#ded5fc", x:-6.3, z:-1.71},
+  {job:"broom", color:"#d6ef95", x:-2.13, z:0.88},
+  {job:"mop", color:"#ff99a5", x:2.13, z:0.95},
+  {job:"dust", color:"#fffefd", x:6.3, z:-1.71},
+];
+function pajamaFace(g) {
+  g.strokeStyle = "#462d31";
+  g.lineWidth = 0.058;
+  g.lineCap = "round";
+  g.fillStyle = "#7c938f";
+  g.beginPath();
+  g.ellipse(0, -0.216, 0.783, 0.552, 0, 0, Math.PI*2);
+  g.fill();
+  g.stroke();
+  g.lineWidth = 0.049;
+  for (const d of [-1,1]) for (const j of [-1,0,1]) {
+    const x = d*0.489 + 0.111*j;
+    g.beginPath();
+    g.moveTo(x+0.017,-0.26);
+    g.lineTo(x-0.017,-0.175);
+    g.stroke();
+  }
+  g.fillStyle = "#fff6db";
+  for (const y of [0.47,0.666]) {
+    g.beginPath();
+    g.arc(0,y,0.052,0,Math.PI*2);
+    g.fill();
+    g.stroke();
+  }
+}
+
+function drawPersonalCleaners(t) {
+  for (const [i,{color,job,x,z}] of pajamaTeam.entries()) at(236+x*17,205+z*10,()=>{
+    const s = Math.sin(t*2.8+i*1.51), d = job==="broom" ? -1 : 1;
+    oval(0,0,34,6,"#76485740");
+    c.scale(30,33);
+    c.strokeStyle = "#462d31";
+    c.lineWidth = 0.06;
+    c.fillStyle = color;
+    function puff(x,y,w,h,a=0) {
+      c.beginPath();
+      c.ellipse(x,y,w,h,a,0,Math.PI*2);
+      c.fill();
+      c.stroke();
+    }
+    for (const side of [-1,1]) {
+      puff(side*0.19,-0.15+0.056*side*s,0.1,0.17);
+      puff(side*0.91,-0.9,0.22,0.105,-side*0.57*s);
+    }
+    at(0,-1.14+0.04*s,()=>{
+      c.rotate(0.06*s);
+      if (job==="dust") puff(-0.02,-0.96,0.14,0.23,0.52);
+      else for (const side of [-1,1]) {
+        puff(side*0.56,-0.81,0.133,job==="mop"?0.24:0.16,side*(job==="mop"?1.02:0.42));
+        if (job==="broom") puff(side*0.25,-0.97,0.092,0.18,side*0.19);
+      }
+      puff(0,0,1,1);
+      pajamaFace(c);
+    });
+    if (job==="cloth") {
+      c.fillStyle = "#d45370";
+      c.fillRect(-0.65+s*0.34,-0.17,1.3,0.36);
+      c.fillStyle = "#ffaac4";
+      c.fillRect(-0.65+s*0.34,-0.17,1.3,0.28);
+      c.fillStyle = color;
+      for (const side of [-1,1])
+        puff(0.54*side+0.16*s,-0.29,0.11,0.34,side*0.47-0.46*s);
+    } else at(d*1.04,-0.87,()=>{
+      c.rotate(job==="dust" ? -0.42+s*0.33 : s*0.36);
+      c.fillStyle = "#ac6942";
+      c.fillRect(-0.055,-0.34,0.11,job==="dust" ? 0.59 : 1.28);
+      if (job==="dust") {
+        c.fillStyle = "#afe4ff";
+        puff(0,-0.69,0.23,0.56);
+        for (let j=0;j<6;j++) {
+          c.fillStyle = j%2 ? "#ace1fa" : "#d4f4ff";
+          c.beginPath();
+          c.arc(j%2 ? 0.1 : -0.1,-1.02+j*0.126,0.15,0,Math.PI*2);
+          c.fill();
+        }
+      } else {
+        c.fillStyle = job==="mop" ? "#6ed6cc" : "#f5b650";
+        c.fillRect(-0.45,0.76,0.9,0.28);
+        c.fillStyle = job==="mop" ? "#d4f3ff" : "#f2897f";
+        c.fillRect(-0.45,job==="mop" ? 0.96 : 0.76,0.9,0.082);
+      }
+      c.fillStyle = color;
+      puff(0,0,0.108,0.116);
+    });
+  });
+}
+
 function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,mint,cam,cookie}) {
   let angle=0;
   const skins = new Map(),
@@ -212,8 +307,8 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
     if (parts.has(type)) return parts.get(type);
     const geo = new T.SphereGeometry(
       1,
-      type === "head" ? 64 : 28,
-      type === "head" ? 40 : 20,
+      type === "head" || type === "suit" ? 64 : 28,
+      type === "head" || type === "suit" ? 40 : 20,
     );
     const { position: v, uv } = geo.attributes;
     let colors = [];
@@ -230,6 +325,18 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
         const back = uv.getX(i) > 0.5;
         const cheek = x * (0.82 + 0.18*x*x);
         uv.setXY(i, back ? 0.75 - cheek * 0.237 : 0.25 + cheek * 0.237, 0.5 + y * 0.39);
+      }
+      if (type === "suit") {
+        // Lift the print towards the room camera and leave the back unprinted.
+        const back = uv.getX(i) > 0.5;
+        uv.setXY(i, back ? 0.75 - 0.234375*x : 0.25 + 0.234375*x, 0.5 + 0.46875*(y*0.953-z*0.303));
+        x *= 1 + 0.105*y;
+        z *= 1 + 0.06*y;
+      }
+      if (type === "tuft" || type === "curl") {
+        x *= 1-0.75*y;
+        z *= 1-0.58*y;
+        if (type === "curl") x += 1.48*y*y - 0.36;
       }
       if (type === "catEar") {
         x *= 1 - 0.36 * y;
@@ -528,6 +635,162 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
   }
 
 
+  // A single rounded onesie, including the hood. The face and buttons use
+  // the same drawing as the flat view and wrap over the front of the suit.
+  function suitMaterial(color) {
+    const key = "suit:" + color;
+    if (!skins.has(key)) {
+      const map = tex(768, g => {
+        g.fillStyle = color;
+        g.fillRect(0, 0, 768, 768);
+        g.translate(192, 384);
+        g.scale(180, 360);
+        pajamaFace(g);
+      });
+      map.anisotropy = 4;
+      skins.set(key, new T.MeshBasicMaterial({map, vertexColors:true}));
+    }
+    return skins.get(key);
+  }
+
+  function cleaners(p, mini) {
+    const team = group(p);
+    team.rotation.y = 0.44;
+    if (mini) {
+      // Keep the outside pair clear of the right wall and the map heart.
+      team.scale.setScalar(0.77);
+      team.position.set(-0.76, 0, 0.46);
+    }
+    const up = new T.Vector3(0, 1, 0), axis = new T.Vector3();
+    function reach(arm, shoulder, hand) {
+      axis.subVectors(hand, shoulder);
+      arm.position.lerpVectors(shoulder, hand, 0.5);
+      arm.scale.y = axis.length() / 2 + 0.17;
+      if (arm.children.length) arm.children[0].scale.y = 1 + 0.06/arm.scale.y;
+      arm.quaternion.setFromUnitVectors(up, axis.normalize());
+    }
+    const actors = pajamaTeam.map(({color, job, x, z}, index) => {
+      const root = group(team, mini ? 0.86*x : x, 0, mini ? 1.42*z : z);
+      const cloth = job === "cloth", dust = job === "dust", mop = job === "mop";
+      const side = mop || dust ? 1 : -1;
+      root.rotation.y = -side * (cloth || dust ? 0.22 : 0.08);
+      const body = group(root, 0, 2.18, 0);
+      const outline = mini ? 0 : 0.064;
+      shade(root, 0, 0, 5, 3.6);
+      plush(body, "suit", 0, 0, 0, 1.82, 1.92, 1.43, suitMaterial(color), 0.071);
+      for (const d of [-1,1]) {
+        if (job === "broom") {
+          plush(body, "round", d*1.09, 1.56, -0.58, 0.226, 0.246, 0.23, color, outline);
+          plush(body, "tuft", d*0.45, 1.85, -0.47, 0.186, 0.346, 0.195, color, outline).rotation.z = -d*0.17;
+        } else if (mop) {
+          plush(body, "round", d*1.05, 1.575, -0.53, 0.218, 0.407, 0.24, color, outline).rotation.z = -d*0.99;
+        } else if (cloth) {
+          plush(body, "round", d*0.87, 1.645, -0.88, 0.225, 0.285, 0.236, color, outline).rotation.z = -d*0.28;
+        }
+      }
+      if (dust) plush(body, "curl", -0.06, 1.86, -0.52, 0.263, 0.421, 0.24, color, outline);
+      const feet = [-1,1].map(d =>
+        plush(root, "round", d*0.32, 0.27, 0.08, 0.17, 0.352, 0.22, color, outline));
+      const arms = [-1,1].map(() => plush(root, "round", 0, 0, 0, 0.195, 0.49, 0.2, color, outline));
+      const tool = group(root);
+      const shoulder = new T.Vector3(), hand = new T.Vector3();
+      const grip = new T.Vector3(), pivot = new T.Vector3();
+      const wood = "#a56141", mint = "#52bcb4", rose = "#fa8591";
+      let shaft, handle, paw;
+      if (dust) {
+        box(tool, 0, 0.34, 0, 0.2, 1.42, 0.2, wood, 0.095);
+        ball(tool, 0, -0.33, 0, 0.15, 0.14, 0.15, rose);
+        ball(tool, 0, 1.61, 0, 0.42, 0.94, 0.41, "#a3d4ee");
+        if (!mini) for (let j=0; j<12; j++) {
+          const a = j * 2.4;
+          ball(tool, 0.26*Math.sin(a), 0.98+j*0.125, 0.26*Math.cos(a),
+            0.23, 0.32, 0.23, j%2 ? "#afddff" : "#d8f3ff");
+        }
+      } else {
+        shade(tool, 0, 0, 3.1, 1.6);
+        if (cloth) {
+          box(tool, 0, 0.125, 0, 2.08, 0.23, 1.27, "#d85c79", 0.11);
+          box(tool, 0, 0.23, 0, 2.14, 0.2, 1.29, "#ff9cb1", 0.09);
+          for (const d of [-1,1]) box(tool, d*0.81, 0.335, 0, 0.092, 0.018, 1.17, white);
+        } else {
+          shaft = box(root, 0, 0, 0, 0.16, 1, 0.16, wood, 0.071);
+          paw = plush(root, "round", 0, 0, 0, 0.203, 0.219, 0.213, color, outline);
+          handle = ball(root, 0, 0, 0, 0.135, 0.155, 0.135, mop ? mint : rose);
+          if (mop) {
+            box(tool, 0, 0.16, 0, 2.14, 0.25, 0.86, "#ddf4ff", 0.12);
+            if (!mini) for (let j=-5; j<=5; j++)
+              ball(tool, j*0.196, 0.13, 0, 0.132, 0.13, 0.55, j%2 ? white : "#b7e6ff");
+            box(tool, 0, 0.33, 0, 2.05, 0.26, 0.74, mint, 0.11);
+            ball(tool, 0, 0.48, 0, 0.22, 0.19, 0.21, "#a7f3df");
+          } else {
+            if (mini) box(tool, 0, 0.39, 0, 1.7, 0.78, 0.56, "#ffcb66", 0.13);
+            else for (let j=-4; j<=4; j++)
+              ball(tool, j*0.177, 0.43, 0, 0.16, 0.46, 0.27, j%2 ? "#ed9931" : "#ffce65").rotation.z = j*0.093;
+            box(tool, 0, 0.82, 0, 1.44, 0.23, 0.57, rose, 0.09);
+            box(tool, 0, 0.97, 0, 1.29, 0.15, 0.46, "#af534b", 0.07);
+          }
+        }
+      }
+
+      const speed = [3.05, 2.81, 2.52, 3.42][index];
+      return t => {
+        const phase = t * speed + index * 1.51;
+        const stroke = Math.sin(phase), sway = Math.cos(phase);
+        const bob = 0.055 * Math.abs(sway);
+        body.rotation.set(cloth ? 0.012 + 0.073*sway : -0.136 + 0.044*sway,
+          0.08*stroke, (cloth ? -0.095 : 0.071)*stroke);
+        body.position.set(0.095*stroke, (cloth ? 1.855 : 2.245) + bob, cloth ? 0.38 + 0.16*sway : 0);
+        body.scale.y = cloth ? 0.87 : 1;
+        if (cloth) {
+          tool.position.set(0.54*stroke, 0, 2.085 + 0.335*sway);
+          tool.rotation.y = 0.18*stroke;
+        } else if (dust) {
+          tool.position.set(2.02 + 0.14*stroke, 1.92 + 0.36*sway, 0.83);
+          tool.rotation.set(0.22 + 0.17*sway, 0, -0.41 - 0.32*stroke);
+        } else {
+          // A fixed shaft pivots through the hand while the brush runs along the floor.
+          const yaw = mop ? 0.19 + 0.16*stroke : -0.15 + 0.66*stroke;
+          grip.set(side*(1.55 + 0.13*stroke), 2.33 + 0.12*sway, 1.04 + (mop ? 0.42*sway : 0));
+          pivot.y = mop ? 0.46 : 0.97;
+          const length = mop ? 2.61 : 2.15;
+          const radius = Math.sqrt(length**2 - (grip.y-pivot.y)**2);
+          pivot.x = grip.x + radius*Math.sin(yaw);
+          pivot.z = grip.z + radius*Math.cos(yaw);
+          tool.position.set(pivot.x, 0, pivot.z);
+          tool.rotation.y = mop ? 0.12 : -0.3*stroke;
+          shaft.position.lerpVectors(pivot, grip, 0.5);
+          shaft.scale.y = length;
+          shaft.quaternion.setFromUnitVectors(up, axis.subVectors(grip, pivot).normalize());
+          handle.position.copy(grip);
+        }
+        for (let i=0; i<2; i++) {
+          const d = i ? 1 : -1, lift = Math.max(0, d*sway);
+          feet[i].position.set(d*(0.34 + 0.1*lift), 0.322 + 0.164*lift, 0.48 + 0.175*d*stroke);
+          feet[i].rotation.x = -0.22 - 0.47*lift;
+          shoulder.set(d*1.31 + 0.09*stroke, cloth ? 1.2 : 1.63+bob, cloth ? 1.046 : 0.51);
+          if (cloth) hand.set(tool.position.x+d*0.6, 0.51, tool.position.z-0.14);
+          else if (dust && d===side) hand.copy(tool.position);
+          else if (d===side) hand.lerpVectors(pivot, grip, 0.78);
+          else hand.set(d*1.77, 1.87 + 0.36*stroke, 0.52 + 0.31*sway);
+          reach(arms[i], shoulder, hand);
+          if (d === side && shaft) paw.position.copy(hand);
+        }
+      };
+    });
+    for (const animate of actors) animate(0);
+    if (mini) return;
+    const sparkles = [[-6.93,1.75],[-4.89,2.76],[-2,3.66],[1.08,3.25],[5.53,2.86],[8.3,-0.83]].map(([x,z]) => {
+      const glint = group(team, x, 0.38, z);
+      ball(glint, 0, 0, 0, 0.064, 0.33, 0.064, "#fff8ae");
+      ball(glint, 0, 0, 0, 0.24, 0.075, 0.08, white);
+      return glint;
+    });
+    return t => {
+      for (const animate of actors) animate(t);
+      sparkles.forEach((g,i) => g.scale.setScalar(0.1+Math.max(0, Math.sin(t*3.1+i*2.7))));
+    };
+  }
+
   function cleaningCorner(p) {
     // A decorative pose, separate from the session actors and their click targets.
     const corner=group(p,-1,0,-0.7);
@@ -741,5 +1004,5 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
     a.head.parent.rotation.z-=look*Math.sin(heading);
 
   }
-  return {actor,pose,cleaningCorner};
+  return {actor,pose,cleaningCorner,cleaners};
 }

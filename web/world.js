@@ -364,8 +364,13 @@ function createWorld() {
   const napAnimations=[];
   function quietCorner(p,cleaning,mini=false) {
     if (cleaning && kit.cleaningCorner) kit.cleaningCorner(p);
-    else sleepingCat(p);
-    cleaningRobot(p);
+    else if (kit.cleaners) {
+      const animate = kit.cleaners(p, mini);
+      if (animate) napAnimations.push(animate);
+    } else {
+      sleepingCat(p);
+      cleaningRobot(p);
+    }
     if (mini) p.scale.setScalar(0.31);
   }
   function sleepingCat(p) {

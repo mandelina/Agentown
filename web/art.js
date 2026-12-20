@@ -225,7 +225,7 @@ function room() {
     box(248,203,44,7,"#68cfc0");
     box(167,183,25,23,"#ff9fb8");
     for (let i=0;i<4;i++) oval(169+7*i,182-i%2*4,6,5,white);
-  } else if (prefs.cat) {
+  } else if (prefs.cat && !(personalMode && quietRoom())) {
     at(190, 316, () => {
       oval(0, 0, 19, 4, "#78354144");
       oval(2, -6, 13, 9, dark);

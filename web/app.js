@@ -185,7 +185,9 @@ function draw(t) {
   c.setTransform(4, 0, 0, 4, 0, 0);
   c.imageSmoothingEnabled = false;
   c.drawImage(bg, 0, 0);
-  if (quietRoom()) {
+  if (quietRoom() && personalMode) {
+    if (!cleaningRoom()) drawPersonalCleaners(loungeReduced.matches ? 0 : t * 0.23);
+  } else if (quietRoom()) {
     const phase=loungeReduced.matches?0:t*0.08;
     at(240+132*Math.cos(phase),169+27*Math.sin(phase),()=>{
       oval(0,7,19,7,"#75435749");

@@ -36,6 +36,9 @@ host.stdout.once("data", async (data) => {
     page.on("pageerror", e=>{errors.push(e.message);console.error(e.message)});
     page.setDefaultTimeout(12000);
     const url=data.toString().trim();
+    const fixture = process.argv[3];
+    if (fixture) await page.context().route("**/appearance.js", route =>
+      route.fulfill({path:fixture,contentType:"text/javascript"}));
     await page.goto(url);
     const ready=()=>page.waitForFunction(()=>!atlas.busy&&discovered&&!failed);
     const refresh=()=>page.evaluate(()=>discover(atlas.revision));
@@ -57,11 +60,19 @@ host.stdout.once("data", async (data) => {
     await page.waitForSelector("#retireRoom");
     assert.equal(await page.evaluate(()=>sessions.length),0);
     assert.equal(await page.locator(".sleepCard h2").innerText(),"Apricot");
+    assert.match(await page.locator(".sleepCard").innerText(), fixture ? /파자마파티즈/ : /고양이/);
+    assert.match(await page.locator("#hint").innerText(), fixture ? /청소 중/ : /자고 있어요/);
     await page.waitForTimeout(600);
     await page.screenshot({path:"build/sleep.png"});
     const shot=await page.locator("#scene").screenshot();
     await page.waitForTimeout(900);
-    assert(!shot.equals(await page.locator("#scene").screenshot()),"robot should move");
+    assert(!shot.equals(await page.locator("#scene").screenshot()),"cleaners should move");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.waitForTimeout(300);
+    const still=await page.locator("#scene").screenshot();
+    await page.waitForTimeout(500);
+    assert(still.equals(await page.locator("#scene").screenshot()),"reduced motion should pause cleaning");
+    await page.emulateMedia({reducedMotion:"no-preference"});
     await page.click("#retireRoom");
     await page.click("#keepRoom");
     const flat=await browser.newPage();
@@ -72,8 +83,12 @@ host.stdout.once("data", async (data) => {
         return kind.includes("webgl")?null:get.call(this,kind,...args);
       };
     });
+    if (fixture) await flat.route("**/appearance.js", route =>
+      route.fulfill({path:fixture,contentType:"text/javascript"}));
     await flat.goto(url+"#"+a);
     await flat.waitForSelector("#retireRoom");
+    assert.match(await flat.locator(".sleepCard").innerText(), fixture ? /파자마파티즈/ : /고양이/);
+    await flat.screenshot({path:"build/sleep-flat.png"});
     await flat.selectOption("#project",b);
     await flat.waitForFunction(()=>!world && !atlas.busy && sessions[0]?.ID==="b");
     await flat.close();

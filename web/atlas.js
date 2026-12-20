@@ -275,7 +275,7 @@ function drawDormant() {
   for(const k of ["auto","chat","edit","moveRoom"]) $("#"+k).disabled=true;
   $("#locationInfo").innerHTML='<div><h1>휴면 중</h1><small>'+esc(officeName(Math.floor(slot/6)))+' · '+(slot%6+1)+'번 방</small></div>'+loungeLink(true);
   $("#controls").innerHTML='<div class="sleepCard"><small>휴면 중  ·  Zzz</small><h2>'+esc(dormant[id])+'</h2>'+
-    '<p>'+(cleaningRoom() ? '담당 캐릭터가 청소 로봇과 함께 리뷰실을 청소해요.' : '고양이가 낮잠을 자는 동안 청소 로봇이 방을 돌봐요.')+'</p>'+
+    '<p>'+(cleaningRoom() ? '담당 캐릭터가 밀대로 리뷰실을 청소해요.' : personalMode ? cleanerStory : '고양이가 낮잠을 자는 동안 청소 로봇이 방을 돌봐요.')+'</p>'+
     '<p>최근 7일의 최신 기록 100개 안에 이 프로젝트의 세션이 없어요. 세션이 다시 보이면 이 자리에서 방이 열려요.</p>'+
     (world ? '<button data-level="building">건물로 돌아가기</button>' :
       '<select id="project" aria-label="프로젝트">'+roomSlots.filter(Boolean).map(key=>
@@ -291,7 +291,7 @@ function drawDormant() {
   $("#retireRoom").disabled=failed || !slotsSaved || slot<0;
   $("#retireRoom").onclick=()=>confirmRetirement(id,slot,slotVersion);
   $("#hint").hidden=false;
-  $("#hint").textContent=failed ? "로컬 연결이 끊겼어요" : cleaningRoom() ? "리뷰실 청소 중" : "쉿, 고양이가 자고 있어요";
+  $("#hint").textContent=failed ? "로컬 연결이 끊겼어요" : cleaningRoom() ? "리뷰실 청소 중" : personalMode ? cleanerHint : "쉿, 고양이가 자고 있어요";
   world?.sync();
 }
 function confirmRetirement(id,slot,version) {
