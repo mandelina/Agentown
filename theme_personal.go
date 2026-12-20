@@ -31,7 +31,16 @@ type themeLock struct {
 
 func newThemes(store string) themeSet {
 	l := &themeLock{path: filepath.Join(store, "theme-lock-v1")}
-	return themeSet{settings: l.settings, active: l.active}
+	// Only a missing lock allows a personal build to start with characters.
+	// Existing and unreadable locks always require an explicit unlock.
+	l.open = l.unconfigured()
+	return themeSet{settings: l.settings, active: l.active,
+		characters: &characterStore{file: filepath.Join(store, "characters-v1.json")}}
+}
+
+func (l *themeLock) unconfigured() bool {
+	_, err := os.Lstat(l.path)
+	return errors.Is(err, os.ErrNotExist)
 }
 
 func (l *themeLock) active() []byte {
@@ -68,10 +77,13 @@ func (l *themeLock) setup(password string) error {
 func (l *themeLock) settings(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		state := "locked"
-		if l.open {
+		if l.unconfigured() {
+			state = "markers"
+			if l.open {
+				state = "unprotected"
+			}
+		} else if l.open {
 			state = "open"
-		} else if _, err := os.Stat(l.path); errors.Is(err, os.ErrNotExist) {
-			state = "setup"
 		}
 		json.NewEncoder(w).Encode(state)
 		return
@@ -79,6 +91,15 @@ func (l *themeLock) settings(w http.ResponseWriter, r *http.Request) {
 	var req struct{ Action, Password string }
 	if r.Method != http.MethodPost || json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&req) != nil {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if req.Action == "show" {
+		if !l.unconfigured() {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		l.open = true
+		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 	if req.Action == "lock" {

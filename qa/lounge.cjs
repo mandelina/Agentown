@@ -52,6 +52,21 @@ host.stdout.once("data", async (data) => {
     await floor.click();
     const ready=n=>page.waitForFunction(n=>inLounge()&&!atlas.busy&&people.length===n&&document.querySelectorAll("#loungeList .noticeRow").length===n,n);
     await ready(3);
+    const cast=()=>page.evaluate(()=>people.map((s,i)=>({
+      key:guestKey(s), color:s.color, name:s.name, expected:names[s.color],
+      portrait:+document.querySelectorAll("#loungeList canvas")[i].dataset.baby,
+      tag:document.querySelectorAll("#labels button span")[i].textContent
+    })));
+    const personal=await page.evaluate(()=>personalMode);
+    const initial=await cast();
+    assert.equal(new Set(initial.map(s=>s.color)).size,personal ? 3 : 1);
+    for(const s of initial) {
+      assert.equal(s.color,s.portrait);
+      assert.equal(s.name,s.expected);
+      assert(s.tag.startsWith(s.name+" · "));
+    }
+    await page.evaluate(()=>refreshLounge());
+    assert.deepEqual(await cast(),initial);
     await page.waitForTimeout(400);
     await page.screenshot({path:"build/lounge.png"});
     assert.equal(await page.locator("#labels [data-open]").count(),3);
@@ -98,8 +113,10 @@ host.stdout.once("data", async (data) => {
     await page.waitForFunction(()=>atlas.level==="building"&&discovered);
     await page.click('[data-floor="4"]');
     await ready(3);
+    const beforeRead=new Map((await cast()).map(s=>[s.key,s.color]));
     await letters.filter({hasText:"문서 작성"}).locator(".readNow").click();
     await ready(2);
+    for(const s of await cast()) assert.equal(s.color,beforeRead.get(s.key));
     await page.mouse.move(0,0);
     await page.waitForFunction(()=>people.some(s=>s.activity===3));
     assert.deepEqual(await page.evaluate(()=>people.map(s=>s.activity).sort()),[3,4]);
@@ -138,6 +155,7 @@ host.stdout.once("data", async (data) => {
     assert(await page.isChecked("#loungePin"));
     for(let i=0;i<9;i++)add("new"+i,"Demo","새 소식 "+i,"task_complete");
     await ready(9);
+    if(personal) assert.equal(new Set((await cast()).map(s=>s.color)).size,8);
     // All nine letters have the same project name. Hit the mesh, not its tag.
     await page.click("#pauseWalk");
     const readCount = requests.filter(r=>r==="mark-read").length;

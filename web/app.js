@@ -30,6 +30,7 @@ function connectionText() {
 async function discover(revision) {
   const snapshot = readRevision;
   const r = await api("directory");
+  checkCharacterSave(r);
   if (!r.ok) throw Error();
   const {Names: names, Dormant = {}, Slots, Counts, Working, Alerts, Approvals, Saved, Version, Orca, LoungeStart} = await r.json(),
     keys = Object.keys(names);
@@ -238,6 +239,19 @@ function paint() {
     );
 }
 let visible = [];
+let characterSaveWarning = false;
+function checkCharacterSave(response) {
+  if (!characterSaveWarning && response.headers.get("X-Character-Save") === "failed") {
+    characterSaveWarning = true;
+    notice("캐릭터 배정을 저장하지 못했어요. 앱을 다시 열면 달라질 수 있어요.");
+  }
+}
+function sessionColor(s, index) {
+  const custom = prefs.custom[s.ID];
+  const valid = Number.isInteger(custom?.color) && custom.color >= 0 && custom.color < names.length;
+  if (valid && (!personalMode || custom.floor != null || custom.name || custom.task)) return custom.color;
+  return s.Character ?? index % names.length;
+}
 function workTitle(s) {
   const alias = prefs.custom[s.ID]?.task;
   if (alias) return alias;
@@ -431,7 +445,7 @@ function render() {
   visible = group
     .map((s, i) => {
       let custom = prefs.custom[s.ID] || {},
-        color = custom.color ?? i % 8;
+        color = sessionColor(s, i);
       return { ...s, big: grown(s), color, name: custom.name || names[color] };
     })
     .filter((s) =>
@@ -1151,6 +1165,7 @@ async function poll() {
     }
     const snapshot = readRevision;
     const response = await api("sessions");
+    checkCharacterSave(response);
     if (!response.ok) throw Error();
     let data = await response.json();
     if (!Array.isArray(data)) throw Error();
@@ -1183,15 +1198,17 @@ function applySessions(data) {
   data.sort(
     (a, b) => (existing.get(a.ID) ?? 999) - (existing.get(b.ID) ?? 999),
   );
-  let assigned = false;
-  for (let i = 0; i < data.length; i++) {
-    let id = data[i].ID;
-    if (!prefs.custom[id]) {
-      prefs.custom[id] = { color: i % 8 };
-      assigned = true;
+  if (!personalMode) {
+    let assigned = false;
+    for (let i = 0; i < data.length; i++) {
+      const id = data[i].ID;
+      if (!prefs.custom[id]) {
+        prefs.custom[id] = { color: i % names.length };
+        assigned = true;
+      }
     }
+    if (assigned) save();
   }
-  if (assigned) save();
   let change =
     !loaded || failed || JSON.stringify(data) !== JSON.stringify(sessions);
   loaded = true;
@@ -1258,20 +1275,31 @@ $("#themePicker").onclick = async () => {
     return;
   }
   if (!options.isConnected) return;
-  const setup = state === "setup", open = state === "open";
+  const setup = state === "unprotected" || state === "markers", open = state === "open";
   options.innerHTML = '<h3>기본 · 번호 마커</h3><p>작업과 편지를 색상과 번호로 구분해요.</p>';
   if (state === "standard") return;
-  options.innerHTML += open
-    ? '<h3>개인용 · 사용 중</h3><p>기본 테마로 돌아가면 개인용 테마가 잠깁니다.</p>'
-    : '<h3>개인용 · ' + (setup ? "처음 설정" : "잠김") + '</h3>' +
-      '<p>이 기기에서 직접 정한 비밀번호로 열 수 있어요. 앱 서버를 다시 시작하면 잠깁니다.</p>' +
-      '<label>개인용 비밀번호<input type="password" id="themePassword" maxlength="128" autocomplete="off"></label>' +
+  if (setup) {
+    const active = state === "unprotected";
+    options.innerHTML += '<h3>개인용 캐릭터 · ' + (active ? "사용 중" : "꺼짐") + '</h3>' +
+      '<p>잠금을 설정하기 전에는 앱을 시작할 때 캐릭터가 표시돼요.</p>' +
+      '<button id="switchTheme">' + (active ? "번호 마커로 전환" : "캐릭터로 전환") + '</button>' +
+      '<h3>비밀번호 잠금 설정 (선택)</h3><p>설정하면 앱을 다시 시작할 때 비밀번호가 필요해요.</p>';
+  } else {
+    options.innerHTML += open
+      ? '<h3>개인용 · 사용 중</h3><p>기본 테마로 돌아가면 개인용 테마가 잠깁니다.</p>'
+      : '<h3>개인용 · 잠김</h3><p>이 기기에서 직접 정한 비밀번호로 열 수 있어요.</p>';
+  }
+  if (!open) {
+    options.innerHTML += '<label>개인용 비밀번호<input type="password" id="themePassword" maxlength="128" autocomplete="off"></label>' +
       (setup ? '<label>비밀번호 확인<input type="password" id="themeRepeat" maxlength="128" autocomplete="off"></label><p>12자 이상 입력하세요. 비밀번호 복구 기능은 없습니다.</p>' : "");
+  }
   options.innerHTML += '<button class="primary" id="applyTheme">' +
-    (open ? "잠그고 기본 테마로 전환" : setup ? "비밀번호 설정 후 개인용 열기" : "개인용 열기") +
+    (open ? "잠그고 기본 테마로 전환" : setup ? "비밀번호 설정" : "개인용 열기") +
     '</button><p role="status"></p>';
   const submit = $("#applyTheme"), status = options.querySelector('[role="status"]');
-  submit.onclick = async () => {
+  const toggle = $("#switchTheme");
+  if (toggle) toggle.onclick = () => change(state === "unprotected" ? "lock" : "show");
+  submit.onclick = () => {
     const password = $("#themePassword")?.value;
     if (!open && [...password.trim()].length < 12) {
       status.textContent = "비밀번호를 12자 이상 입력하세요.";
@@ -1281,8 +1309,11 @@ $("#themePicker").onclick = async () => {
       status.textContent = "비밀번호가 일치하지 않아요.";
       return;
     }
+    return change(open ? "lock" : setup ? "setup" : "unlock", password);
+  };
+  async function change(action, password) {
     submit.disabled = true;
-    const action = open ? "lock" : setup ? "setup" : "unlock";
+    if (toggle) toggle.disabled = true;
     try {
       const r = await api("theme",{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({action,password})});
@@ -1293,9 +1324,10 @@ $("#themePicker").onclick = async () => {
       status.textContent = "앱 연결을 확인하세요.";
     } finally {
       submit.disabled = false;
+      if (toggle) toggle.disabled = false;
       options.querySelectorAll("input").forEach(el=>el.value="");
     }
-  };
+  }
   modal.addEventListener("close",()=>options.replaceChildren(),{once:true});
 };
 
@@ -1368,7 +1400,7 @@ function sessionName(id) {
   const all = sessions;
   const i = all.findIndex((s) => s.ID === id);
   if (i < 0) return "이전 세션";
-  return prefs.custom[id]?.name || names[prefs.custom[id]?.color ?? i % 8];
+  return prefs.custom[id]?.name || names[sessionColor(all[i], i)];
 }
 function reflectAuto() {
   const s = autoState,
@@ -1490,7 +1522,7 @@ $("#chat").onclick = () => {
         esc(s.ID) +
         '">' +
         esc(
-          prefs.custom[s.ID]?.name || names[prefs.custom[s.ID]?.color ?? i % 8],
+          prefs.custom[s.ID]?.name || names[sessionColor(s, i)],
         ) +
         " · " +
         esc(workTitle(s)) +

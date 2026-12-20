@@ -36,7 +36,8 @@ host.stdout.once("data", async (data) => {
     page.on("pageerror", e=>{errors.push(e.message);console.error(e.message)});
     page.setDefaultTimeout(12000);
     const url=data.toString().trim();
-    const fixture = process.argv[3];
+    const personal = process.argv[3]==="--personal";
+    const fixture = !personal && process.argv[3];
     if (fixture) await page.context().route("**/appearance.js", route =>
       route.fulfill({path:fixture,contentType:"text/javascript"}));
     await page.goto(url);
@@ -60,8 +61,8 @@ host.stdout.once("data", async (data) => {
     await page.waitForSelector("#retireRoom");
     assert.equal(await page.evaluate(()=>sessions.length),0);
     assert.equal(await page.locator(".sleepCard h2").innerText(),"Apricot");
-    assert.match(await page.locator(".sleepCard").innerText(), fixture ? /파자마파티즈/ : /고양이/);
-    assert.match(await page.locator("#hint").innerText(), fixture ? /청소 중/ : /자고 있어요/);
+    assert.match(await page.locator(".sleepCard").innerText(), personal || fixture ? /파자마파티즈/ : /고양이/);
+    assert.match(await page.locator("#hint").innerText(), personal || fixture ? /파자마파티즈/ : /자고 있어요/);
     await page.waitForTimeout(600);
     await page.screenshot({path:"build/sleep.png"});
     const shot=await page.locator("#scene").screenshot();
@@ -87,7 +88,7 @@ host.stdout.once("data", async (data) => {
       route.fulfill({path:fixture,contentType:"text/javascript"}));
     await flat.goto(url+"#"+a);
     await flat.waitForSelector("#retireRoom");
-    assert.match(await flat.locator(".sleepCard").innerText(), fixture ? /파자마파티즈/ : /고양이/);
+    assert.match(await flat.locator(".sleepCard").innerText(), personal || fixture ? /파자마파티즈/ : /고양이/);
     await flat.screenshot({path:"build/sleep-flat.png"});
     await flat.selectOption("#project",b);
     await flat.waitForFunction(()=>!world && !atlas.busy && sessions[0]?.ID==="b");

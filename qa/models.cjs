@@ -21,12 +21,23 @@ host.stdout.once("data",async data=>{
     page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
     page.setDefaultTimeout(8000);
     // Optional rendering fixture supplied from outside the repository.
-    const fixture=process.argv[3] && process.argv[3]!=="--locked";
+    const personal=process.argv[3]==="--personal";
+    const fixture=process.argv[3] && !personal && process.argv[3]!=="--locked";
     if (fixture) await page.route("**/appearance.js",route=>route.fulfill({path:process.argv[3],contentType:"text/javascript"}));
     await page.goto(data.toString().trim());
     await page.waitForFunction(()=>world && discovered && !atlas.busy);
+    if (personal) {
+      for (const expected of [true, false]) {
+        assert.equal(await page.evaluate(()=>personalMode),expected);
+        await page.click("#extras summary");
+        assert.equal(await page.isVisible("#models"),expected);
+        await page.click("#themePicker");
+        await page.click("#switchTheme");
+        await page.waitForFunction(value=>personalMode===value && world && discovered && !atlas.busy,!expected);
+      }
+    }
     await page.click("#extras summary");
-    if (!fixture) {
+    if (!fixture && !personal) {
       assert.equal(await page.isVisible("#models"),false);
       await page.click("#themePicker");
       await page.getByText("기본 · 번호 마커").waitFor();
@@ -67,7 +78,7 @@ host.stdout.once("data",async data=>{
     await level("room");
     assert(await page.evaluate(()=>quietRoom() && atlas.floor===3 && cleaningRoom()===personalMode));
     await page.waitForTimeout(350);
-    if (fixture) await page.screenshot({path:"build/review-cleaning.png"});
+    if (fixture || personal) await page.screenshot({path:"build/review-cleaning.png"});
     assert.equal(await page.locator("#labels button,.sessionRow").count(),0);
     await page.evaluate(()=>enterProject(roomSlots[0],2));
     await page.waitForFunction(()=>quietRoom() && !cleaningRoom());
@@ -84,7 +95,7 @@ host.stdout.once("data",async data=>{
     await level("lounge");
     await building("#home");
     assert.deepEqual(errors,[]);
-    console.log("PASS theme, both building controls, all map levels and direct links", fixture ? "with local gallery" : "");
+    console.log("PASS theme, both building controls, all map levels and direct links", personal ? "with personal startup and switching" : fixture ? "with local gallery" : "");
   } finally {
     await browser?.close();
     host.kill();

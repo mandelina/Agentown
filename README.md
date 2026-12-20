@@ -6,7 +6,21 @@
 
 > 앱 화면에는 Agentown으로 표시됩니다. 실행 파일과 설정 폴더는 기존 이름인 `BabyOffice`와 `BabyOfficeLocal`을 사용합니다.
 
-## 빠른 시작
+## 설치 파일 만들기
+
+macOS에서 Go, Python 3과 Apple 명령줄 도구를 사용합니다. 아래 명령은 설치 파일만 만들며 앱을 설치하거나 실행하지 않습니다.
+
+```sh
+python3 installer/build.py --personal
+```
+
+결과는 `build/installers/Personal/`에 저장됩니다. `--personal`을 생략하면 번호 마커가 있는 일반용 설치 파일을 `build/installers/Standard/`에 만듭니다. `--platform mac` 또는 `--platform windows`로 대상을 선택할 수 있습니다.
+
+- Mac에서는 Universal PKG를 열어 응용 프로그램 폴더에 설치한 뒤 Agentown을 직접 엽니다. 같은 이름의 앱이 있으면 교체될 수 있습니다.
+- Windows에서는 x64 또는 ARM64용 Setup.exe를 열어 설치를 확인한 뒤 시작 메뉴에서 Agentown을 엽니다. 현재 사용자 계정의 Programs 폴더에 설치하며 시작 메뉴 및 앱 제거 등록에 Windows PowerShell을 사용합니다. 제거하려면 앱을 종료하고 Windows 설정의 설치된 앱을 이용하세요.
+- 개발자 배포 서명과 Apple 공증은 없습니다. 로컬 테스트용입니다. 기존 `release.py`와 `package_local.py`는 이전 버전의 ZIP 보관용입니다.
+
+## 개발용 실행
 
 [Go](https://go.dev/dl/) 1.27.5와 Git이 필요합니다. 웹 화면과 Three.js는 Go 실행 파일에 포함되며, 앱 실행에는 Node.js나 별도 웹 서버가 필요하지 않습니다.
 
@@ -33,7 +47,13 @@ go build -trimpath -o .\BabyOffice.exe .
 go run -tags=personal .
 ```
 
-첫 실행에서 **협업 및 설정 → 표시 테마**를 열고 12자 이상의 비밀번호를 직접 정하세요. 서버를 다시 시작하면 기본 테마로 돌아갑니다. 다음에 개인용 테마를 열 때는 설정한 비밀번호를 입력하세요.
+개인용 빌드는 처음부터 캐릭터를 표시합니다. **협업 및 설정 → 표시 테마**에서 번호 마커로 전환하거나 12자 이상의 비밀번호를 직접 설정할 수 있습니다. 잠금을 설정한 경우에만 서버를 다시 시작할 때 번호 마커로 돌아갑니다. 이때는 비밀번호를 입력해 개인용 테마를 여세요.
+
+개인용 3D 사무실에서 치이카와는 각자 책상과 휴식 장소를 오가고, 친구를 만나면 인사하거나 함께 춤을 춥니다. 빈방의 파자마파티즈도 각자 청소와 놀이, 휴식을 선택합니다. 사무실에서 캐릭터 몸을 클릭하면 그 친구만 멈춥니다. 자율 행동은 세션 상태나 편지를 변경하지 않습니다.
+
+각 세션이 처음 등장할 때 같은 화면과 방에 적은 캐릭터 중 하나를 무작위로 선택합니다. 이후 앱을 다시 열거나 층을 옮기거나 4층에 새 편지가 도착해도 같은 캐릭터가 나타납니다. 세션 상세에서 직접 선택한 캐릭터가 우선합니다. 이전 버전에서 화면에만 있던 자동 배정은 첫 실행 때 한 번 달라질 수 있습니다.
+
+배정 기록은 앱의 로컬 설정 폴더에 있는 `characters-v1.json`에 저장됩니다. 프로젝트와 세션의 조합을 해시한 키와 캐릭터 번호만 기록합니다. 최근 7일 목록에서 사라져도 다시 나타날 때를 위해 배정은 유지합니다.
 
 실행 파일을 만들려면 macOS에서는 `go build -tags=personal -trimpath -o Agentown .`, Windows에서는 `go build -tags=personal -trimpath -o Agentown.exe .`를 사용하세요.
 
@@ -57,7 +77,7 @@ go run -tags=personal .
 - **지도 이동** · 상단 사무실과 Agentown 로고를 누르면 4층 건물 전체로 돌아갑니다. 휠로 확대하고 축소합니다. 층 → 사무실 → 방을 선택하면 프로젝트가 열립니다. 층과 사무실에 마우스를 올리면 프로젝트별 알림이 보입니다.
 - **방 배치** · 한 사무실에 프로젝트 방이 여섯 개씩 있습니다. 새 프로젝트는 빈자리에 들어갑니다. 최근 세션이 사라진 방은 휴면 상태가 되고, 수동으로 철거해도 프로젝트 파일과 대화는 유지됩니다.
 - **업무 분류** · 제목과 업무명으로 층을 추천합니다. 세션 설정에서 직접 층을 지정할 수 있습니다.
-- **표시 테마** · 기본 빌드에는 번호 마커만 포함됩니다. 개인용 빌드에서만 `협업 및 설정 → 표시 테마`를 열어 직접 비밀번호를 설정하고 개인용 도감을 볼 수 있습니다. 기본 테마로 전환하거나 서버를 재시작하면 잠깁니다.
+- **표시 테마** · 기본 빌드에는 번호 마커만 포함됩니다. 개인용 빌드에서만 `협업 및 설정 → 표시 테마`를 열어 직접 비밀번호를 설정하고 개인용 도감을 볼 수 있습니다. 비밀번호를 설정한 뒤에는 기본 테마로 전환하거나 서버를 재시작하면 잠깁니다.
 - **편지 라운지** · 프로젝트 화면이나 알림판에서 `4층 읽어주세요 바로가기`를 누르면 라운지가 열립니다. 마커나 이름표에 마우스를 올리면 오른쪽에서 해당 세션의 편지가 강조됩니다. `다음에도 4층에서 시작`을 체크하면 다음 실행 때 라운지가 열립니다.
 
 ## 질문과 답변 확인하기
@@ -83,6 +103,7 @@ go test -count=1 ./...
 go test -tags=personal -count=1 ./...
 go vet ./...
 node qa/roam.cjs
+node qa/pajamas.cjs
 ```
 
 브라우저 테스트는 Node.js 24, Playwright, Chrome을 사용합니다. 아래는 Windows PowerShell 예시입니다. Chrome을 다른 폴더에 설치했다면 `CHROMIUM`을 실제 실행 파일 경로로 바꾸세요.
@@ -96,6 +117,12 @@ node qa/models.cjs ./build/qa.exe ./personal.js
 node qa/privacy.cjs ./build/qa.exe
 node qa/lounge.cjs ./build/qa.exe
 node qa/orca.cjs ./build/qa.exe ./build/orca-fixture.exe
+go build -tags=personal -overlay=build/overlay.json -o build/personal-qa.exe .
+node qa/sleep.cjs ./build/personal-qa.exe --personal
+node qa/residents.cjs ./build/personal-qa.exe 4
+node qa/residents.cjs ./build/personal-qa.exe 6
+node qa/floor-colors.cjs ./build/personal-qa.exe
+node qa/restart-colors.cjs ./build/personal-qa.exe
 ```
 
 테스트용 서버는 데스크톱 창을 열지 않고 로컬 주소를 출력합니다. 테스트는 임시 세션을 만들며 캡처와 빌드 결과는 `build/`에 저장됩니다. Windows의 `qa/read-sync.cjs`는 설치된 Codex CLI와 임시 데이터베이스를 사용하는 별도 통합 테스트입니다.

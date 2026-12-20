@@ -62,6 +62,31 @@ func TestRoomSlots(t *testing.T) {
 	}
 }
 
+func TestLoungeCustomColor(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "b"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	prefs := `{"custom":{"pinned":{"color":0,"name":"Buddy"},"invalid":{"color":8},"old":{"color":0},"manual":{"color":0,"floor":0,"name":"","task":""}}}`
+	if err := os.WriteFile(filepath.Join(dir, "b", "prefs.json"), []byte(prefs), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var rows []Session
+	for _, id := range []string{"default", "pinned", "invalid", "old", "manual"} {
+		rows = append(rows, Session{ID: id, Workspace: "b", Status: 1, completion: "done"})
+	}
+	alerts := buildingDirectory(dir, rows).Alerts
+	if len(alerts) != 5 || alerts[0].Guest.CustomColor || alerts[2].Guest.CustomColor || alerts[3].Guest.CustomColor {
+		t.Fatal("default colors must stay eligible for random assignment")
+	}
+	if !alerts[4].Guest.CustomColor {
+		t.Fatal("manual selection on an automatic floor lost")
+	}
+	if g := alerts[1].Guest; !g.CustomColor || g.Color != 0 || g.Name != "Buddy" {
+		t.Fatal("explicit first character or nickname lost", g)
+	}
+}
+
 func TestBuildingAlerts(t *testing.T) {
 	dir := t.TempDir()
 	rows := []Session{{ID: "q", Workspace: "a", Status: 5}, {ID: "approval", Workspace: "b", Status: 4}, {ID: "letter", Workspace: "b", Status: 1, completion: "turn1"}}

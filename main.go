@@ -29,6 +29,7 @@ import (
 var web embed.FS
 
 type Session struct {
+	Character                    *int   `json:",omitempty"`
 	Provider                     string `json:",omitempty"`
 	Profile                      string `json:",omitempty"`
 	Orca                         bool   `json:",omitempty"`
@@ -637,14 +638,19 @@ func main() {
 			readState.syncCodexReadState(home, localRows)
 		}
 		scanned, report := bridge.snapshot(localRows)
+		personal := themes.characters != nil && len(themes.active()) != 0
 		if endpoint == "directory" {
 			loadTitles(home, scanned)
 			_, pinErr := os.Stat(startRoom)
+			d := buildingDirectory(store, scanned)
+			if personal && !themes.characters.lounge(d.Alerts, scanned) {
+				w.Header().Set("X-Character-Save", "failed")
+			}
 			json.NewEncoder(w).Encode(struct {
 				directory
 				Orca        orcaReport
 				LoungeStart bool
-			}{buildingDirectory(store, scanned), report, pinErr == nil})
+			}{d, report, pinErr == nil})
 			return
 		}
 		if endpoint == "projects" {
@@ -703,6 +709,9 @@ func main() {
 				}
 			}
 			loadTitles(home, items)
+			if personal && !themes.characters.office(store, items, scanned) {
+				w.Header().Set("X-Character-Save", "failed")
+			}
 			json.NewEncoder(w).Encode(items)
 		case "prefs":
 			w.Header().Set("Content-Type", "application/json")

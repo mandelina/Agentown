@@ -576,7 +576,7 @@ function createWorld() {
     a.props=new Map();
     return a;
   }
-  let loungeClock=0;
+  let loungeClock=0, office=null;
   function desk3(x, z, i) {
     let a = group(room3, x, 0, z);
     shade(a, 0, 0, 6, 2.9);
@@ -732,6 +732,7 @@ function createWorld() {
       const key = JSON.stringify([atlas.level, atlas.floor, entries]);
       if (layout !== key) {
         napAnimations.length=0;
+        office=null;
         layout = key;
         pointer = null;
         crew = [];
@@ -744,7 +745,7 @@ function createWorld() {
     anchors = [];
     const key = JSON.stringify([
       inLounge() ? loungeState.roster : null, !!quietRoom(), quietRoom() && cleaningRoom(), filter === readingRoom, filter === questionRoom,
-      people.map((s) => [s.ID, s.big, s.color, !!s.Unread, s.Status === questionRoom]),
+      people.map((s) => [s.Workspace, s.ID, s.big, s.color, !!s.Unread, s.Status === questionRoom]),
       prefs.theme,
       prefs.rug,
       prefs.cat,
@@ -826,6 +827,9 @@ function createWorld() {
         }
         crew.push(member);
       });
+      office = !inLounge() && crew.length && kit.officeLife
+        ? kit.officeLife(crew, (a,spot)=>walk(a,new T.Vector3(spot.x,0,spot.z),true),prefs)
+        : null;
     }
     crew.forEach((a, i) => {
       a.s = people[i];
@@ -915,8 +919,12 @@ function createWorld() {
     return ray.ray.intersectPlane(floor, new T.Vector3());
   }
   // Grid paths keep feet clear of desks and furniture.
-  function walk(a, dest) {
-    if (!a || !dest) return;
+  function walk(a, dest, automatic=false) {
+    if (!a || !dest || !a.path) return;
+    if (!automatic) office?.interrupt(a);
+    // Reserve upcoming steps as well as the standing positions. A new trip
+    // can wait or stop short when the aisle is already in use.
+    const reserved=automatic ? crew.filter(b=>b!==a && b.path).flatMap(b=>b.path) : [];
     const grid = (v) => [Math.round(v.x * 2), Math.round(v.z * 2)];
     let [tx, tz] = grid(dest),
       start = grid(a.a.position),
@@ -942,6 +950,7 @@ function createWorld() {
         if (u < -16 || u > 19 || v < -12 || v > 14 || seen.has(u + "," + v))
           continue;
         if (specialRoom() && u > 14 && v > 6) continue;
+        if (automatic && reserved.some(p=>Math.hypot(u/2-p.x,v/2-p.z)<2.68)) continue;
         if (
           prefs.table &&
           Math.abs(u / 2 - prefs.tableX) < 2.75 &&
@@ -959,7 +968,7 @@ function createWorld() {
           crew.some(
             (b) =>
               b !== a && !away(b.s) &&
-              Math.hypot(u / 2 - b.a.position.x, v / 2 - b.a.position.z) < 2.2,
+              Math.hypot(u / 2 - b.a.position.x, v / 2 - b.a.position.z) < (automatic ? 2.68 : 2.2),
           )
         )
           continue;
@@ -1076,6 +1085,10 @@ function createWorld() {
       }
       ambient?.(loungeClock);
     }
+    const dayDelta = loungeReduced.matches || pointer || atlas.busy ? 0 : Math.min(dt,0.1);
+    if (office && dayDelta) {
+      office.advance(dayDelta, a=>pausedCharacter===guestKey(a.s) || a.label?.matches(":hover, :focus-visible"));
+    }
     anchors.forEach((anchor, i) => {
       const v = anchor.clone().project(cam);
       const button = $("#labels").children[i];
@@ -1083,15 +1096,17 @@ function createWorld() {
       button.style.top = (1 - v.y) * 50 + "%";
     });
     crew.forEach((a, i) => {
-      const frozen = pausedCharacter === guestKey(a.s);
+      const frozen = pausedCharacter === guestKey(a.s) ||
+        (a.day && a.day.mode!=="manual" && (!dayDelta || a.label?.matches(":hover, :focus-visible")));
       const p = a.a.position,
         goal = a.path?.[0],
-        time = (a.motion ? loungeClock : t * 0.001) + i * 3;
+        time = a.day ? a.day.clock : (a.motion ? loungeClock : t * 0.001) + i * 3;
       if (a.motion) p.set(a.motion.x,0,a.motion.z);
       if (goal && !frozen) {
         const len = p.distanceTo(goal);
-        p.lerp(goal, Math.min(1, (dt * 4) / len));
-        if (len < dt * 4 + 0.01) {
+        const step = a.day && a.day.mode!=="manual" ? dayDelta*a.day.speed : dt*4;
+        p.lerp(goal, Math.min(1, step / (len || 1)));
+        if (len < step + 0.01) {
           p.copy(goal);
           a.path.shift();
         }

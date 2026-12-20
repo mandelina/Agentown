@@ -6,9 +6,15 @@ import (
 )
 
 // Only the explicitly tagged local build supplies an alternate pack.
+type characterAssignments interface {
+	office(store string, items, active []Session) bool
+	lounge(alerts []alertRef, active []Session) bool
+}
+
 type themeSet struct {
-	settings func(http.ResponseWriter, *http.Request)
-	active   func() []byte
+	characters characterAssignments
+	settings   func(http.ResponseWriter, *http.Request)
+	active     func() []byte
 }
 
 // Called under the same serialization and origin checks as the other local APIs.

@@ -166,6 +166,7 @@ async function projectData(id, endpoint) {
   const res = await fetch(endpoint, {cache: "no-store", redirect: "error", credentials: "omit",
     headers: {"X-Baby-Project": id}});
   if (!res.ok) throw Error();
+  checkCharacterSave(res);
   return res.json();
 }
 async function projectPrefs(id) {

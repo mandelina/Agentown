@@ -96,7 +96,7 @@ function refreshLounge() {
     loungeState.roster = roster;
   }
   people = guests.map((n,i) => {
-    const color = n.Guest?.Color ?? i%8;
+    const color = n.Guest?.Color ?? i%names.length;
     return {...n, color, big:!!n.Guest?.Big, name:n.Guest?.Name || names[color]};
   });
   visible = people;

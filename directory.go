@@ -27,9 +27,10 @@ type alertRef struct {
 	Orca                          bool
 }
 type loungeGuest struct {
-	Name  string
-	Color int
-	Big   bool
+	Name        string
+	Color       int
+	CustomColor bool `json:",omitempty"`
+	Big         bool
 }
 type projectCount struct{ Total, Working int }
 type directory struct {
@@ -57,18 +58,37 @@ func unread(receipts string, s Session) bool {
 	return err != nil || string(b) != s.completion
 }
 
+type displayPreference struct {
+	Task, Name   string
+	Floor, Color *int
+}
+
+func (p displayPreference) pinnedColor() *int {
+	// A color-only preference was an automatic marker in earlier versions.
+	if p.Color != nil && *p.Color >= 0 && *p.Color < 8 && (p.Floor != nil || p.Name != "" || p.Task != "") {
+		return p.Color
+	}
+	return nil
+}
+
+type displayPrefs struct {
+	Custom map[string]displayPreference
+	Growth int
+}
+
+func readDisplayPrefs(store, workspace string) displayPrefs {
+	var prefs displayPrefs
+	if b, err := os.ReadFile(filepath.Join(store, workspace, "prefs.json")); err == nil && len(b) <= 512<<10 {
+		_ = json.Unmarshal(b, &prefs)
+	}
+	return prefs
+}
+
 // A workspace outside the recent scan still owns its room.
 // Slots contain only workspace hashes. Never compact the remaining rooms.
 func buildingDirectory(store string, sessions []Session) directory {
 	d := directory{Names: map[string]string{}, Counts: map[string]projectCount{}, Alerts: []alertRef{}, Saved: true}
-	type custom struct {
-		Task  string
-		Floor int
-		Name  string
-		Color *int
-	}
-	growth := map[string]int{}
-	settings := map[string]map[string]custom{}
+	settings := map[string]displayPrefs{}
 	for _, s := range sessions {
 		d.Names[s.Workspace] = s.Project
 		count := d.Counts[s.Workspace]
@@ -94,30 +114,30 @@ func buildingDirectory(store string, sessions []Session) directory {
 		} else {
 			continue
 		}
-		if _, ok := settings[s.Workspace]; !ok {
-			var prefs struct {
-				Custom map[string]custom
-				Growth int
-			}
-			if b, err := os.ReadFile(filepath.Join(store, s.Workspace, "prefs.json")); err == nil && len(b) <= 512<<10 {
-				_ = json.Unmarshal(b, &prefs)
-			}
-			settings[s.Workspace] = prefs.Custom
-			growth[s.Workspace] = prefs.Growth
+		prefs, ok := settings[s.Workspace]
+		if !ok {
+			prefs = readDisplayPrefs(store, s.Workspace)
+			settings[s.Workspace] = prefs
 		}
-		c := settings[s.Workspace][s.ID]
+		c := prefs.Custom[s.ID]
 		ref.Task = cleanTitle(s.ID, c.Task)
-		ref.Floor = c.Floor
+		if c.Floor != nil {
+			ref.Floor = *c.Floor
+		}
 		if ref.Kind == 7 {
 			color := (count.Total - 1) % 8
-			if c.Color != nil && *c.Color >= 0 && *c.Color < 8 {
+			validColor := c.Color != nil && *c.Color >= 0 && *c.Color < 8
+			if validColor {
 				color = *c.Color
 			}
-			hours := growth[s.Workspace]
+			hours := prefs.Growth
 			if hours <= 0 || hours > 168 {
 				hours = 24
 			}
-			ref.Guest = &loungeGuest{cleanTitle(s.ID, c.Name), color, s.Created > 0 && time.Now().Unix()-s.Created >= int64(hours)*3600}
+			ref.Guest = &loungeGuest{
+				Name: cleanTitle(s.ID, c.Name), Color: color, CustomColor: c.pinnedColor() != nil,
+				Big: s.Created > 0 && time.Now().Unix()-s.Created >= int64(hours)*3600,
+			}
 		}
 		if ref.Kind == 0 {
 			d.Working = append(d.Working, ref)

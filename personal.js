@@ -191,14 +191,331 @@ function portrait(g, k, big) {
   g.restore();
 }
 
-const cleanerStory = "파자마파티즈가 다음 작업을 기다리며 방을 쓸고 닦아요.";
-const cleanerHint = "파자마파티즈가 청소 중이에요";
+const cleanerStory = "파자마파티즈가 방을 돌보다가 쉬기도 하고, 친구와 어울려 놀기도 해요.";
+const cleanerHint = "파자마파티즈와 함께하는 쉬는 시간";
+// A standing suit including its hood is about 4.5 units tall. The office
+// character is about 3 units tall at the same camera distance.
+const pajamaScale = 0.68;
 const pajamaTeam = [
   {job:"cloth", color:"#ded5fc", x:-6.3, z:-1.71},
   {job:"broom", color:"#d6ef95", x:-2.13, z:0.88},
   {job:"mop", color:"#ff99a5", x:2.13, z:0.95},
   {job:"dust", color:"#fffefd", x:6.3, z:-1.71},
 ];
+// These preferences only affect animation. No work status, message or session
+// is ever changed. Each character has its own pace and appetite for company.
+function dailyRoutine(id, random) {
+  const hobbies=["read","dance","snack","butterfly","nap","stretch"];
+  const favorite=hobbies[id%hobbies.length];
+  const pace=0.85+random()*0.36;
+  let tired=random()*0.55, hungry=random()*0.61, last="";
+  const routine={
+    pace, favorite, social:0.22+random()*0.64,
+    tick(dt,action) {
+      tired=Math.max(0,Math.min(1.2,tired+dt*(action==="nap" ? -0.35 : action==="walk" ? 0.045 : 0.019)*pace));
+      hungry=Math.max(0,Math.min(1.2,hungry+dt*(action==="snack" ? -0.42 : 0.023)*pace));
+      routine.social=Math.min(1,routine.social+dt*(0.033+0.009*(id%4)));
+    },
+    choose(extra=[]) {
+      let best=-Infinity, choice;
+      const choices=[...hobbies,...extra];
+      for (const name of choices) {
+        const impulse=random() + (name===favorite ? 0.31 : 0) +
+          (name==="nap" ? tired*tired : name==="snack" ? hungry*hungry : 0) -
+          (name===last ? 1.4 : 0);
+        if (impulse>best) { best=impulse; choice=name; }
+      }
+      last=choice;
+      return last;
+    }
+  };
+  return routine;
+}
+
+// Session actors keep their desk assignments. Animation only borrows the
+// room's existing furniture-aware route planner, never its session controls.
+function officeLife(members, route, room, random=Math.random) {
+  const actors=members.filter(a=>a.body);
+  const activities={snack:0,ball:1,read:2,dance:5,nap:6,butterfly:11,stretch:12};
+  const distance=(p,q)=>Math.hypot(p.x-q.x,p.z-q.z);
+  const position=a=>a.a.position;
+  for (const [i,a] of actors.entries()) {
+    a.day={routine:dailyRoutine(a.k,random), clock:random()*5, wait:3+i*1.16+random()*2,
+      mode:"desk", action:-1, step:0, walkBlend:0, yaw:0, cooldown:0, partner:null};
+    a.props=new Map();
+    a.facing=0;
+  }
+  function settle(a,mode,wait) {
+    const d=a.day;
+    d.mode=mode;
+    d.action=activities[mode] ?? -1;
+    d.wait=wait;
+    d.walkBlend=0;
+    d.partner=null;
+    if (a.toy) a.toy.visible=false;
+    a.action=undefined;
+  }
+  function interrupt(a) {
+    if (!a.day) return;
+    const other=a.day.partner;
+    if (other?.day.partner===a) settle(other,"stretch",1.8);
+    settle(a,"manual",14);
+  }
+  function social(a,held) {
+    const d=a.day;
+    if (d.cooldown>0 || d.routine.social<0.57) return false;
+    const b=actors.find(b=>b!==a && !held(b) && !b.day.partner &&
+      !b.path.length && b.day.cooldown<=0 && !["manual","nap","walk"].includes(b.day.mode) &&
+      distance(position(a),position(b))<4.65);
+    if (!b) return false;
+    const together=random()<0.43;
+    for (const [member,other] of [[a,b],[b,a]]) {
+      const m=member.day;
+      m.partner=other;
+      m.mode=together ? "dance" : "greet";
+      m.action=together ? 5 : 8;
+      m.wait=together ? 3.5 : 2.6;
+      m.clock=0;
+      m.cooldown=12;
+      m.routine.social=0;
+    }
+    return true;
+  }
+  function destination(a,mode,held) {
+    if (mode==="desk") return a;
+    const d=a.day;
+    if (d.routine.social>0.68 && d.cooldown<=0) {
+      const neighbour=actors.find(b=>b!==a && !held(b) && !b.day.partner &&
+        !b.path.length && !["manual","nap"].includes(b.day.mode));
+      if (neighbour) {
+        const p=position(neighbour);
+        return {x:p.x+(p.x>0?-3.55:3.55),z:p.z};
+      }
+    }
+    if (mode==="read") return {x:-7.8,z:-1+random()*2};
+    if (mode==="nap") return {x:-6.5,z:3.7};
+    if (mode==="snack" && room.table) return {x:room.tableX+(a.x<0?-3:3),z:5.5};
+    if (mode==="butterfly") return {x:7.3,z:random()<0.5?-3.7:4.3};
+    return {x:random()*14-7,z:3+random()*3.1};
+  }
+  function startTrip(a,mode,held) {
+    const d=a.day;
+    const goal=destination(a,mode,held);
+    route(a,goal);
+    if (mode!=="desk" && a.path.length<2 && distance(position(a),goal)>1.5)
+      route(a,{x:random()*15-7.5,z:random()*9-4});
+    d.mode="walk";
+    d.next=mode;
+    d.action=7;
+    d.walkBlend=0;
+  }
+  function advance(dt,held) {
+    const finished=new Set();
+    for (const a of actors) {
+      const d=a.day;
+      if (held(a) || finished.has(a)) continue;
+      // Selecting one character should never pin their playmate in place.
+      if (d.partner && (held(d.partner) || d.partner.day.partner!==a)) {
+        settle(a,"stretch",1.65);
+        continue;
+      }
+      d.routine.tick(dt,d.mode);
+      d.clock+=dt;
+      d.cooldown-=dt;
+      if (a.path.length) {
+        const p=position(a), to=a.path[0];
+        d.action=7;
+        d.yaw=Math.atan2(to.x-p.x,to.z-p.z);
+        d.walkBlend=Math.min(1,d.walkBlend+dt*5,a.path.length*0.45);
+        d.step+=Math.min(distance(p,to),dt*d.speed)*3.8;
+        continue;
+      }
+      if (d.mode==="walk") {
+        if (d.next!=="desk" && social(a,held)) {
+          finished.add(d.partner);
+          continue;
+        }
+        const work=d.next==="desk";
+        settle(a,d.next,work ? (a.s.Status===0 ? 9 : 5)+random()*6 : 3.3+random()*2.9);
+        if (work && distance(position(a),a)>0.52) settle(a,"retry",1.6+random());
+        continue;
+      }
+      if (d.mode==="manual") d.action=-1;
+      d.wait-=dt;
+      if (d.wait>0) continue;
+      if (d.partner) {
+        const other=d.partner;
+        finished.add(other);
+        settle(other,"stretch",1.6+random());
+        settle(a,"stretch",1.4);
+      } else if (d.mode==="nap") settle(a,"stretch",1.95);
+      else {
+        const mode=d.mode==="desk" ? d.routine.choose(["ball"]) : "desk";
+        startTrip(a,mode,held);
+      }
+    }
+  }
+  for (const a of actors) a.day.speed=2.65*a.day.routine.pace;
+  return {advance,interrupt};
+}
+
+// Independent timers for chores and breaks. Neighbours share one invitation
+// and one clock, so neither partner can wander off halfway through a game.
+function pajamaLife(random = Math.random) {
+  function smooth(x) {
+    const u = Math.max(0, Math.min(1, x));
+    return u*u*(3-2*u);
+  }
+  const friends = pajamaTeam.map(({x,z},i) => ({
+    id:i, x, z, routine:dailyRoutine(i,random), cooldown:0, action:"clean", elapsed:1, duration:[3.6,7,8,5.5][i],
+    partner:null, previous:null, step:0, mix:1, walk:0, turn:0
+  }));
+  let time=0, inviteAt=2.35, lastGame="";
+  const choose = items => items[Math.floor(random()*items.length)];
+  const games = {catch:5.7, highFive:3.9, dance:5.3};
+  function start(a,action,duration) {
+    a.action=action;
+    a.elapsed=0;
+    a.duration=duration;
+  }
+  function walk(a,x,z,next,duration) {
+    const length=Math.hypot(x-a.x,z-a.z);
+    a.fromX=a.x; a.fromZ=a.z;
+    a.toX=x; a.toZ=z;
+    a.next=next;
+    a.distance=length;
+    start(a,"walk",duration ?? Math.max(0.85,length/(2.13*a.routine.pace)));
+  }
+  // Reserve the swept path, not just the destination. A new walk or a pair
+  // of friends can then finish even if another character changes its mind.
+  const dist=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
+  function closest(p,a,b) {
+    const x=b.x-a.x,z=b.z-a.z;
+    const u=Math.max(0,Math.min(1,((p.x-a.x)*x+(p.z-a.z)*z)/(x*x+z*z || 1)));
+    return Math.hypot(p.x-a.x-u*x,p.z-a.z-u*z);
+  }
+  const side=(a,b,c)=>(b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x);
+  function clear(a,b,partner) {
+    if (Math.abs(b.x)>7.55 || Math.abs(b.z)>4.1 || Math.abs(0.905*b.z-0.426*b.x)>5.55) return false;
+    for (const c of friends) {
+      if (c===a || c===partner) continue;
+      const d=c.action==="walk" ? {x:c.toX,z:c.toZ} :
+        c.action==="invite" ? {x:c.destination,z:c.meetZ} : c;
+      if (closest(c,a,b)<2.87 || closest(d,a,b)<2.87 ||
+          closest(a,c,d)<2.87 || closest(b,c,d)<2.87 ||
+          (side(a,b,c)*side(a,b,d)<0 && side(c,d,a)*side(c,d,b)<0)) return false;
+    }
+    return true;
+  }
+  function wander(a,activity) {
+    const spots={
+      read:[-7,-0.7], nap:[-5.4,2.9], snack:[0,2.8],
+      butterfly:[6.75,1.15], dance:[0,0], stretch:[2,-3]
+    };
+    const spot=spots[activity];
+    for (let i=0;i<36;i++) {
+      const angle=random()*Math.PI*2, radius=1.7+random()*4.8;
+      const b=i<3 && spot ? {x:spot[0]+random()*2-1,z:spot[1]+random()*2-1} :
+        {x:a.x+Math.sin(angle)*radius,z:a.z+Math.cos(angle)*radius};
+      if (dist(a,b)<1.5 || dist(a,b)>7 || !clear(a,b)) continue;
+      // Leave enough floor ahead of a broom or mop.
+      if (activity==="clean" && (b.z>2.45 || 0.905*b.z-0.426*b.x>4.35)) continue;
+      return walk(a,b.x,b.z,activity);
+    }
+    start(a,activity,3+random()*2.5);
+  }
+  function invite() {
+    if (friends.some(a=>a.partner)) return;
+    const available=friends.filter(a=>a.action==="clean" && a.elapsed>2.2 && a.cooldown<=0);
+    available.sort((a,b)=>b.routine.social-a.routine.social);
+    for (const host of available) {
+      if (host.routine.social<0.59) break;
+      const guests=available.filter(b=>b!==host && dist(host,b)<8.8)
+        .sort((a,b)=>Number(a.id===host.previous)-Number(b.id===host.previous) || dist(host,a)-dist(host,b));
+      for (const guest of guests) {
+        const [a,b]=host.x<guest.x ? [host,guest] : [guest,host];
+        const game=choose(Object.keys(games).filter(g=>g!==lastGame));
+        const half=game==="catch" ? 2.4 : game==="highFive" ? 2.16*pajamaScale : 1.81;
+        // Check the distance throughout the synchronized approach, in relative coordinates.
+        if (closest({x:0,z:0},{x:b.x-a.x,z:b.z-a.z},{x:2*half,z:0})<2.87) continue;
+        for (let i=0;i<10;i++) {
+          const x=(a.x+b.x)/2 + random()*2-1, z=(a.z+b.z)/2+random()*3.8-1.9;
+          const left={x:x-half,z}, right={x:x+half,z};
+          if (!clear(a,left,b) || !clear(b,right,a)) continue;
+          const duration=Math.max(1.05,dist(a,left)/2.15,dist(b,right)/2.15);
+          a.partner=b; b.partner=a;
+          lastGame=game;
+          for (const f of [a,b]) {
+            f.side=f===a ? 1 : -1;
+            f.destination=x-half*f.side;
+            f.meetZ=z;
+            f.previous=f.partner.id;
+            f.game=game;
+            f.travel=duration;
+            f.routine.social=0;
+            f.cooldown=duration+games[game]+5;
+            start(f,"invite",0.86);
+          }
+          return;
+        }
+      }
+    }
+  }
+  function next(a) {
+    if (a.action==="invite") return walk(a,a.destination,a.meetZ,a.game,a.travel);
+    if (a.action==="walk") {
+      a.x=a.toX; a.z=a.toZ;
+      if (a.partner) return start(a,a.next,games[a.next]);
+      return start(a,a.next,a.next==="clean" ? 5+random()*5 : 3+random()*2.4);
+    }
+    if (a.partner) {
+      a.partner=null;
+      return wander(a,"clean");
+    }
+    if (a.action==="nap") return start(a,"stretch",1.85);
+    wander(a,a.action==="clean" ? a.routine.choose() : "clean");
+  }
+  function advance(dt) {
+    if (dt<=0) return;
+    time+=dt;
+    if (time>=inviteAt) {
+      invite();
+      inviteAt=time+0.5;
+    }
+    for (const a of friends) {
+      a.cooldown-=dt;
+      a.routine.tick(dt,a.action);
+      a.elapsed+=dt;
+      if (a.elapsed>=a.duration) next(a);
+      const u=a.elapsed/a.duration;
+      a.mix=smooth(Math.min(a.elapsed,a.duration-a.elapsed)/0.37);
+      a.walk=0;
+      if (a.action==="walk") {
+        const p=smooth(u);
+        const x=a.fromX+(a.toX-a.fromX)*p, z=a.fromZ+(a.toZ-a.fromZ)*p;
+        a.step+=Math.hypot(a.x-x,a.z-z)*4.9;
+        a.walk=Math.min(1,6*u*(1-u)*a.distance/a.duration*0.58);
+        a.x=x; a.z=z;
+      }
+      const facing=a.partner ? a.side*(a.action==="dance" ? 0.13 : 0.54) : 0;
+      if (a.action==="walk") {
+        const heading=Math.atan2(a.toX-a.fromX,a.toZ-a.fromZ);
+        const delta=Math.atan2(Math.sin(heading-facing),Math.cos(heading-facing));
+        a.turn=facing+delta*smooth(Math.min(u,1-u)*3.5);
+      } else a.turn+=(facing-a.turn)*(1-Math.exp(-dt*6));
+    }
+  }
+  return {friends,advance};
+}
+
+// A toss includes a brief hold on either end, then a parabolic flight.
+function pajamaToss(elapsed) {
+  const beat=Math.max(0,elapsed-0.39)/1.23;
+  const u=Math.max(0,Math.min(1,(beat%1-0.16)/0.84));
+  const x=Math.floor(beat)%2 ? 1-u : u;
+  return {x, height:4*x*(1-x)};
+}
+
 function pajamaFace(g) {
   g.strokeStyle = "#462d31";
   g.lineWidth = 0.058;
@@ -225,65 +542,112 @@ function pajamaFace(g) {
   }
 }
 
+let flatParty;
 function drawPersonalCleaners(t) {
-  for (const [i,{color,job,x,z}] of pajamaTeam.entries()) at(236+x*17,205+z*10,()=>{
-    const s = Math.sin(t*2.8+i*1.51), d = job==="broom" ? -1 : 1;
-    oval(0,0,34,6,"#76485740");
-    c.scale(30,33);
-    c.strokeStyle = "#462d31";
-    c.lineWidth = 0.06;
-    c.fillStyle = color;
-    function puff(x,y,w,h,a=0) {
-      c.beginPath();
-      c.ellipse(x,y,w,h,a,0,Math.PI*2);
-      c.fill();
-      c.stroke();
-    }
-    for (const side of [-1,1]) {
-      puff(side*0.19,-0.15+0.056*side*s,0.1,0.17);
-      puff(side*0.91,-0.9,0.22,0.105,-side*0.57*s);
-    }
-    at(0,-1.14+0.04*s,()=>{
-      c.rotate(0.06*s);
-      if (job==="dust") puff(-0.02,-0.96,0.14,0.23,0.52);
-      else for (const side of [-1,1]) {
-        puff(side*0.56,-0.81,0.133,job==="mop"?0.24:0.16,side*(job==="mop"?1.02:0.42));
-        if (job==="broom") puff(side*0.25,-0.97,0.092,0.18,side*0.19);
-      }
-      puff(0,0,1,1);
-      pajamaFace(c);
-    });
-    if (job==="cloth") {
-      c.fillStyle = "#d45370";
-      c.fillRect(-0.65+s*0.34,-0.17,1.3,0.36);
-      c.fillStyle = "#ffaac4";
-      c.fillRect(-0.65+s*0.34,-0.17,1.3,0.28);
+  if (!flatParty) flatParty = {life:pajamaLife(), last:t};
+  if (t>flatParty.last) flatParty.life.advance(Math.min(t-flatParty.last,0.23));
+  flatParty.last=t;
+  for (const a of flatParty.life.friends) {
+    const {id:i,x,z,action,mix,elapsed}=a;
+    const {job,color}=pajamaTeam[i];
+    at(236+x*17,205+z*10,()=>{
+      const s = Math.sin(t*2.8+i*1.51), d = job==="broom" ? -1 : 1;
+      const dance=action==="dance" || action==="highFive";
+      const nap=action==="nap" ? mix : 0;
+      const wave=Math.sin(elapsed*5.4);
+      const hop=dance ? Math.max(0,wave)*mix : 0;
+      oval(0,0,22,4,"#76485740");
+      c.scale(17,17.5);
+      c.translate(0,-0.31*hop-0.065*a.walk*Math.abs(Math.cos(a.step)));
+      c.scale(1,1-0.18*nap);
+      c.strokeStyle = "#462d31";
+      c.lineWidth = 0.06;
       c.fillStyle = color;
-      for (const side of [-1,1])
-        puff(0.54*side+0.16*s,-0.29,0.11,0.34,side*0.47-0.46*s);
-    } else at(d*1.04,-0.87,()=>{
-      c.rotate(job==="dust" ? -0.42+s*0.33 : s*0.36);
-      c.fillStyle = "#ac6942";
-      c.fillRect(-0.055,-0.34,0.11,job==="dust" ? 0.59 : 1.28);
-      if (job==="dust") {
-        c.fillStyle = "#afe4ff";
-        puff(0,-0.69,0.23,0.56);
-        for (let j=0;j<6;j++) {
-          c.fillStyle = j%2 ? "#ace1fa" : "#d4f4ff";
-          c.beginPath();
-          c.arc(j%2 ? 0.1 : -0.1,-1.02+j*0.126,0.15,0,Math.PI*2);
-          c.fill();
+      function puff(x,y,w,h,a=0) {
+        c.beginPath();
+        c.ellipse(x,y,w,h,a,0,Math.PI*2);
+        c.fill();
+        c.stroke();
+      }
+      for (const side of [-1,1]) {
+        puff(side*(0.19+0.17*nap),-0.15+0.06*side*(a.walk ? Math.sin(a.step) : s),0.1,0.17);
+        const greet=a.side===side && (action==="highFive" || action==="invite" || action==="catch");
+        const lift=greet ? 0.32+0.24*wave : dance || action==="stretch" ? 0.35+0.19*side*wave : 0;
+        puff(side*(greet ? 1.19 : 0.96),-0.9-lift, greet ? 0.32 : 0.22,0.105,-side*(lift+0.33*s));
+      }
+      at(0,-1.14+0.04*s,()=>{
+        c.rotate(0.06*s+0.28*nap+(dance ? 0.19*wave : 0));
+        if (job==="dust") puff(-0.02,-0.96,0.14,0.23,0.52);
+        else for (const side of [-1,1]) {
+          puff(side*0.56,-0.81,0.133,job==="mop"?0.24:0.16,side*(job==="mop"?1.02:0.42));
+          if (job==="broom") puff(side*0.25,-0.97,0.092,0.18,side*0.19);
         }
-      } else {
-        c.fillStyle = job==="mop" ? "#6ed6cc" : "#f5b650";
-        c.fillRect(-0.45,0.76,0.9,0.28);
-        c.fillStyle = job==="mop" ? "#d4f3ff" : "#f2897f";
-        c.fillRect(-0.45,job==="mop" ? 0.96 : 0.76,0.9,0.082);
+        puff(0,0,1,1);
+        pajamaFace(c);
+      });
+      if (action!=="clean") {
+        if (action==="read") {
+          c.fillStyle="#8165bf";
+          c.fillRect(-0.62,-0.7,1.24,0.59);
+          c.fillStyle="#fff2d5";
+          c.fillRect(-0.03,-0.69,0.06,0.56);
+        }
+        if (action==="butterfly") {
+          c.fillStyle="#ff7695";
+          for (const d of [-1,1]) puff(1.25*Math.sin(t*2)+d*0.12,-2.32+0.26*s,0.12,0.17,d*0.4);
+        }
+        if (action==="snack") {
+          c.fillStyle="#f3b069";
+          puff(0,-0.52-0.09*wave,0.31,0.31);
+          c.fillStyle="#8a503e";
+          for (const d of [-1,1]) c.fillRect(0.13*d,-0.59+0.07*d-0.09*wave,0.08,0.08);
+        }
+        if (action==="catch" && a.side===1) {
+          const toss=pajamaToss(elapsed);
+          c.fillStyle="#ffba42";
+          puff(1.16+toss.x*(a.partner.x-x-2.32),-1.38-toss.height*1.56,0.36*mix,0.36*mix);
+        }
+        c.font="bold 0.72px sans-serif";
+        c.fillStyle=nap ? "#5476ac" : "#985ba8";
+        if (nap || action==="dance") c.fillText(nap ? "Z" : "♫",0.69,-2.33+0.12*wave);
+        if (action==="highFive" && a.side===1) {
+          c.fillStyle="#f34c78";
+          c.fillText("♥",1.17,-2.15-0.3*hop);
+        }
+        return;
       }
-      c.fillStyle = color;
-      puff(0,0,0.108,0.116);
+      if (job==="cloth") {
+        c.fillStyle = "#d45370";
+        c.fillRect(-0.65+s*0.34,-0.17,1.3,0.36);
+        c.fillStyle = "#ffaac4";
+        c.fillRect(-0.65+s*0.34,-0.17,1.3,0.28);
+        c.fillStyle = color;
+        for (const side of [-1,1])
+          puff(0.54*side+0.16*s,-0.29,0.11,0.34,side*0.47-0.46*s);
+      } else at(d*1.04,-0.87,()=>{
+        c.rotate(job==="dust" ? -0.42+s*0.33 : s*0.36);
+        c.fillStyle = "#ac6942";
+        c.fillRect(-0.055,-0.34,0.11,job==="dust" ? 0.59 : 1.28);
+        if (job==="dust") {
+          c.fillStyle = "#afe4ff";
+          puff(0,-0.69,0.23,0.56);
+          for (let j=0;j<6;j++) {
+            c.fillStyle = j%2 ? "#ace1fa" : "#d4f4ff";
+            c.beginPath();
+            c.arc(j%2 ? 0.1 : -0.1,-1.02+j*0.126,0.15,0,Math.PI*2);
+            c.fill();
+          }
+        } else {
+          c.fillStyle = job==="mop" ? "#6ed6cc" : "#f5b650";
+          c.fillRect(-0.45,0.76,0.9,0.28);
+          c.fillStyle = job==="mop" ? "#d4f3ff" : "#f2897f";
+          c.fillRect(-0.45,job==="mop" ? 0.96 : 0.76,0.9,0.082);
+        }
+        c.fillStyle = color;
+        puff(0,0,0.108,0.116);
+      });
     });
-  });
+  }
 }
 
 function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,mint,cam,cookie}) {
@@ -671,6 +1035,7 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
     }
     const actors = pajamaTeam.map(({color, job, x, z}, index) => {
       const root = group(team, mini ? 0.86*x : x, 0, mini ? 1.42*z : z);
+      root.scale.setScalar(mini ? 0.8 : pajamaScale);
       const cloth = job === "cloth", dust = job === "dust", mop = job === "mop";
       const side = mop || dust ? 1 : -1;
       root.rotation.y = -side * (cloth || dust ? 0.22 : 0.08);
@@ -692,7 +1057,8 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
       const feet = [-1,1].map(d =>
         plush(root, "round", d*0.32, 0.27, 0.08, 0.17, 0.352, 0.22, color, outline));
       const arms = [-1,1].map(() => plush(root, "round", 0, 0, 0, 0.195, 0.49, 0.2, color, outline));
-      const tool = group(root);
+      const gear = group(root);
+      const tool = group(gear);
       const shoulder = new T.Vector3(), hand = new T.Vector3();
       const grip = new T.Vector3(), pivot = new T.Vector3();
       const wood = "#a56141", mint = "#52bcb4", rose = "#fa8591";
@@ -713,9 +1079,9 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
           box(tool, 0, 0.23, 0, 2.14, 0.2, 1.29, "#ff9cb1", 0.09);
           for (const d of [-1,1]) box(tool, d*0.81, 0.335, 0, 0.092, 0.018, 1.17, white);
         } else {
-          shaft = box(root, 0, 0, 0, 0.16, 1, 0.16, wood, 0.071);
+          shaft = box(gear, 0, 0, 0, 0.16, 1, 0.16, wood, 0.071);
           paw = plush(root, "round", 0, 0, 0, 0.203, 0.219, 0.213, color, outline);
-          handle = ball(root, 0, 0, 0, 0.135, 0.155, 0.135, mop ? mint : rose);
+          handle = ball(gear, 0, 0, 0, 0.135, 0.155, 0.135, mop ? mint : rose);
           if (mop) {
             box(tool, 0, 0.16, 0, 2.14, 0.25, 0.86, "#ddf4ff", 0.12);
             if (!mini) for (let j=-5; j<=5; j++)
@@ -733,14 +1099,47 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
       }
 
       const speed = [3.05, 2.81, 2.52, 3.42][index];
-      return t => {
-        const phase = t * speed + index * 1.51;
-        const stroke = Math.sin(phase), sway = Math.cos(phase);
-        const bob = 0.055 * Math.abs(sway);
-        body.rotation.set(cloth ? 0.012 + 0.073*sway : -0.136 + 0.044*sway,
-          0.08*stroke, (cloth ? -0.095 : 0.071)*stroke);
-        body.position.set(0.095*stroke, (cloth ? 1.855 : 2.245) + bob, cloth ? 0.38 + 0.16*sway : 0);
-        body.scale.y = cloth ? 0.87 : 1;
+      const props = {a:root,body:root,props:new Map()};
+      const rest = new T.Vector3();
+      const baseYaw = root.rotation.y;
+      const glint = group(gear, side*1.65, 0.38, 2.45);
+      if (!mini) {
+        ball(glint, 0, 0, 0, 0.064, 0.33, 0.064, "#fff8ae");
+        ball(glint, 0, 0, 0, 0.24, 0.075, 0.08, white);
+      }
+      return (t, a) => {
+        const {action, elapsed, mix, walk, turn} = a;
+        const clean = action==="clean" ? mix : action==="invite" ? Math.max(0,1-elapsed*3.5) : 0;
+        const phase=t*speed + index*1.51, stroke=Math.sin(phase), sway=Math.cos(phase);
+        const nap=action==="nap" ? mix : 0, snack=action==="snack" ? mix : 0;
+        const reading=action==="read" ? mix : 0, chasing=action==="butterfly" ? mix : 0;
+        const dance=action==="dance" ? mix : 0, stretch=action==="stretch" ? mix : 0;
+        const five=action==="highFive" ? mix : 0;
+        const beat=elapsed*5.4, wiggle=Math.sin(beat), breath=Math.sin(t*2.3+index);
+        const hop=Math.max(0,Math.sin(beat-0.55));
+        const jump=hop*(0.58*dance+0.39*five);
+        const clap=five*Math.pow(hop,0.5);
+        const armUp=stretch*(0.91+0.09*breath);
+        const stride=Math.sin(a.step), weight=Math.cos(a.step);
+        const chew=(0.5-0.5*Math.cos(elapsed*5))*snack;
+        const toss=action==="catch" ? pajamaToss(elapsed) : null;
+        const nod=nap*(0.52+0.11*breath);
+        const bob=jump + 0.055*Math.abs(sway)*clean + 0.15*walk*weight*weight +
+          0.04*breath - nap*0.41 + armUp*0.12 - chew*0.084;
+        if (!mini) {
+          root.position.set(a.x,0,a.z);
+          root.rotation.y=baseYaw*clean+turn;
+        }
+        body.rotation.set(-0.136+(cloth ? 0.148+0.073*sway : 0.044*sway)*clean+
+          nod+0.26*reading-0.21*armUp+0.085*chew-(toss ? 0.24*toss.height : 0),
+          0.08*stroke*clean+0.27*chasing*Math.sin(2*t)+0.11*reading*sway, (cloth ? -0.095 : 0.071)*stroke*clean +
+          0.13*walk*weight + 0.29*wiggle*dance + nap*0.25 - (a.side||0)*clap*0.13);
+        body.position.set(0.095*stroke*clean + 0.14*weight*walk+0.17*dance*wiggle,
+          2.245-(cloth ? 0.39*clean : 0)+bob,cloth ? clean*(0.38+0.16*sway) : 0);
+        body.scale.y=1-(cloth ? 0.13*clean : 0)-0.14*nap+0.065*armUp-0.055*dance*Math.max(0,-wiggle);
+        gear.visible=clean>0;
+        gear.scale.setScalar(clean);
+        glint.scale.setScalar(0.12+Math.max(0,Math.sin(t*3.1+index*2.7)));
         if (cloth) {
           tool.position.set(0.54*stroke, 0, 2.085 + 0.335*sway);
           tool.rotation.y = 0.18*stroke;
@@ -748,7 +1147,6 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
           tool.position.set(2.02 + 0.14*stroke, 1.92 + 0.36*sway, 0.83);
           tool.rotation.set(0.22 + 0.17*sway, 0, -0.41 - 0.32*stroke);
         } else {
-          // A fixed shaft pivots through the hand while the brush runs along the floor.
           const yaw = mop ? 0.19 + 0.16*stroke : -0.15 + 0.66*stroke;
           grip.set(side*(1.55 + 0.13*stroke), 2.33 + 0.12*sway, 1.04 + (mop ? 0.42*sway : 0));
           pivot.y = mop ? 0.46 : 0.97;
@@ -764,30 +1162,94 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
           handle.position.copy(grip);
         }
         for (let i=0; i<2; i++) {
-          const d = i ? 1 : -1, lift = Math.max(0, d*sway);
-          feet[i].position.set(d*(0.34 + 0.1*lift), 0.322 + 0.164*lift, 0.48 + 0.175*d*stroke);
-          feet[i].rotation.x = -0.22 - 0.47*lift;
-          shoulder.set(d*1.31 + 0.09*stroke, cloth ? 1.2 : 1.63+bob, cloth ? 1.046 : 0.51);
+          const d=i ? 1 : -1, lift=Math.max(0,d*sway)*clean;
+          feet[i].position.set(d*(0.34+0.1*lift+0.28*nap+0.16*dance),
+            0.322+jump+0.164*lift+0.29*walk*Math.max(0,d*weight),
+            0.48+d*(0.175*stroke*clean+0.48*walk*stride)+0.55*nap);
+          feet[i].rotation.x=-0.22-0.47*lift-0.58*walk*d*stride-0.93*nap;
+          shoulder.set(d*1.31+body.position.x,1.63+bob-(cloth ? 0.43*clean : 0),0.51+(cloth ? 0.54*clean : 0));
+          rest.set(d*1.72,1.16+bob+0.18*breath,0.55-0.64*walk*d*stride);
+          if (nap) rest.lerp(hand.set(d*0.84,0.88,1.23),nap);
+          if (reading) rest.lerp(hand.set(d*0.91,1.54,1.66),reading);
+          if (chasing && d*Math.sin(t*2)>0) rest.lerp(hand.set(d*1.91,2.62+0.4*Math.cos(t*3),0.88),chasing*Math.abs(Math.sin(t*2)));
+          if (snack) rest.lerp(hand.set(d*0.52,1.48+0.55*chew,1.62),snack);
+          if (dance || stretch) rest.lerp(hand.set(d*1.87+body.position.x,2.83+jump+d*wiggle*dance*0.58,0.48),dance+armUp);
+          if (a.side===d) {
+            if (action==="invite") rest.lerp(hand.set(d*1.92,2.52+0.42*Math.sin(elapsed*16),0.79),mix);
+            if (five) rest.lerp(hand.set(d*1.63,1.95+clap*1.14,0.45+clap*0.88),five);
+            if (toss) {
+              rest.lerp(hand.set(d*1.26,1.73+0.55*toss.height,1.48),mix);
+              // Store the actual palm in team coordinates for the shared ball.
+              palms[index].copy(rest).applyQuaternion(root.quaternion).multiplyScalar(root.scale.x).add(root.position);
+            }
+          }
           if (cloth) hand.set(tool.position.x+d*0.6, 0.51, tool.position.z-0.14);
           else if (dust && d===side) hand.copy(tool.position);
           else if (d===side) hand.lerpVectors(pivot, grip, 0.78);
           else hand.set(d*1.77, 1.87 + 0.36*stroke, 0.52 + 0.31*sway);
+          hand.lerp(rest,1-clean);
           reach(arms[i], shoulder, hand);
-          if (d === side && shaft) paw.position.copy(hand);
+          if (d===side && shaft) {
+            paw.position.copy(hand);
+            paw.scale.set(0.203*clean,0.219*clean,0.213*clean);
+            paw.visible=clean>0;
+          }
+        }
+        // The lounge's cookie, music notes and sleep symbols are cached per actor.
+        const symbol=snack ? 0 : nap ? 6 : dance ? 5 : reading ? 2 : chasing ? 11 : -1;
+        if (props.toy) props.toy.visible=false;
+        if (symbol>=0) {
+          equip(props,symbol);
+          const prop=props.toy;
+          prop.visible=true;
+          prop.rotation.y=-turn;
+          if (chasing) {
+            flutter(prop,t,1.36);
+            prop.scale.setScalar(mix*1.3);
+          } else if (reading) {
+            prop.position.set(0,1.58+0.045*breath,1.73);
+            prop.scale.setScalar(1.16*mix);
+            prop.rotation.set(-0.36,0.13*sway,0);
+          } else if (snack) {
+            prop.position.set(0,1.54+0.57*chew,1.745);
+            prop.scale.setScalar(mix*(1.22-0.45*elapsed/a.duration));
+          } else {
+            prop.position.set(0.91, (nap ? 4.34 : 5.33)+0.22*wiggle,0);
+            prop.scale.setScalar(mix*(1.12+0.12*breath));
+          }
         }
       };
     });
-    for (const animate of actors) animate(0);
+    const palms=actors.map(()=>new T.Vector3());
+    const life=pajamaLife();
+    const render=t=>actors.forEach((pose,i)=>pose(t,life.friends[i]));
+    render(0);
     if (mini) return;
-    const sparkles = [[-6.93,1.75],[-4.89,2.76],[-2,3.66],[1.08,3.25],[5.53,2.86],[8.3,-0.83]].map(([x,z]) => {
-      const glint = group(team, x, 0.38, z);
-      ball(glint, 0, 0, 0, 0.064, 0.33, 0.064, "#fff8ae");
-      ball(glint, 0, 0, 0, 0.24, 0.075, 0.08, white);
-      return glint;
-    });
+    const shared={a:team,props:new Map()};
+    let last;
     return t => {
-      for (const animate of actors) animate(t);
-      sparkles.forEach((g,i) => g.scale.setScalar(0.1+Math.max(0, Math.sin(t*3.1+i*2.7))));
+      life.advance(last===undefined ? 0 : Math.min(0.1,t-last));
+      last=t;
+      render(t);
+      if (shared.toy) shared.toy.visible=false;
+      for (const a of life.friends) {
+        if (!a.partner || a.side!==1 || (a.action!=="catch" && a.action!=="highFive")) continue;
+        const passing=a.action==="catch";
+        equip(shared,passing ? 3 : 8);
+        const toy=shared.toy;
+        toy.visible=true;
+        if (passing) {
+          const toss=pajamaToss(a.elapsed);
+          toy.position.lerpVectors(palms[a.id],palms[a.partner.id],toss.x);
+          toy.position.y+=pajamaScale*(0.57+2.68*toss.height);
+          toy.rotation.z=toss.x*Math.PI*2;
+          toy.scale.setScalar(a.mix*pajamaScale*1.23);
+        } else {
+          const pulse=Math.max(0,Math.sin(a.elapsed*5.4-0.55));
+          toy.position.set((a.x+a.partner.x)/2,pajamaScale*(4.58+0.56*pulse),a.z);
+          toy.scale.setScalar(a.mix*pajamaScale*(0.84+0.86*pulse));
+        }
+      }
     };
   }
 
@@ -871,6 +1333,16 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
         box(toy,0,0,0,0.12,0.67,0.09,"#648bd0").rotation.z=-0.81;
       }
       if (action===8) heart(toy,0,0,0,0.7);
+      if (action===11) {
+        toy.userData.wings=[-1,1].map(side=>{
+          const wing=group(toy);
+          ball(wing,side*0.19,0.12,0,0.22,0.28,0.05,"#ff8eab").rotation.z=-side*0.52;
+          ball(wing,side*0.15,-0.13,0,0.163,0.145,0.05,"#ffcc65");
+          ball(wing,side*0.26,0.16,0.046,0.072,0.086,0.026,white);
+          return wing;
+        });
+        ball(toy,0,0,0,0.054,0.24,0.061,"#754754");
+      }
     }
     toy.visible=true;
     a.toy=toy;
@@ -906,10 +1378,15 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
       arm.rotation.x = mix(arm.rotation.x, -step * 0.85);
     });
   }
+  function flutter(toy,t,scale) {
+    toy.position.set(1.66*Math.sin(t*2)*scale,(2.25+0.46*Math.cos(t*3))*scale,1.55*scale);
+    toy.rotation.z=0.28*Math.sin(3*t);
+    toy.userData.wings.forEach((wing,i)=>wing.rotation.y=(i ? 1 : -1)*(0.66+0.62*Math.sin(16*t)));
+  }
   function play(a,i,t,dt) {
-    const m=a.motion, action=m.action;
+    const m=a.motion || a.day, action=m.action;
     equip(a,action);
-    if (a.s.activity!==action) updateGuestAction(i,action);
+    if (a.motion && a.s.activity!==action) updateGuestAction(i,action);
     const toy=a.toy, wave=Math.sin(t*4);
     let facing=angle;
     a.arms.forEach(arm=>{arm.rotation.x=0.8;});
@@ -936,6 +1413,20 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
         toy.position.set(0.83+progress*(gap-1.66),1.15+4*u*(1-u)*1.4,1.04+progress*(m.partner.z-m.z)/loungeState.scale);
         toy.rotation.z=phase*4;
       }
+    } else if (action===11) {
+      flutter(toy,t,1);
+      a.head.parent.rotation.y=0.33*Math.sin(2*t);
+      a.head.parent.rotation.x-=0.11*Math.cos(3*t);
+      a.arms[toy.position.x<0?0:1].position.y=1.25+0.25*wave;
+    } else if (action===12) {
+      const lift=Math.sin(Math.PI*Math.max(0,Math.min(1,m.wait/1.85)));
+      a.head.parent.rotation.x-=0.27*lift;
+      a.body.position.y+=0.13*lift;
+      for (const arm of a.arms) {
+        arm.position.x*=1+0.42*lift;
+        arm.position.y+=0.61*lift;
+        arm.rotation.x=0.8+1.63*lift;
+      }
     } else if (action===2) {
       toy.rotation.x=-0.38;
       toy.rotation.y=Math.sin(t)*0.13;
@@ -953,7 +1444,8 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
         a.body.position.y=Math.abs(wave)*0.4;
         a.arms.forEach(arm=>arm.position.y=1.24+0.28*wave);
       } else {
-        const dx=m.partner.x-m.x, dz=m.partner.z-m.z;
+        const origin=a.motion || a.a.position, other=a.motion ? m.partner : m.partner.a.position;
+        const dx=other.x-origin.x, dz=other.z-origin.z;
         const bearing=Math.atan2(dx,dz)-angle;
         const dir=Math.sin(bearing)>=0 ? 1 : -1;
         // Turn toward each other, then wave and return the greeting a beat later.
@@ -992,11 +1484,13 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
           : 0;
     });
     a.head.parent.rotation.x = 0;
+    a.head.parent.rotation.y = 0;
     a.head.parent.rotation.z =
       0.034 * Math.sin(time * 1.6) + (a.k === 0 ? 0.078 : 0);
     a.head.material = face(a.k, a.b, time % 4.3 < 0.12);
-    if (a.motion) play(a,i,time,dt);
-    if (a.motion && walking(a.motion.action)) waddle(a, a.motion.step, a.motion.walkBlend);
+    const motion=a.motion || a.day;
+    if (motion && motion.action>=0) play(a,i,time,dt);
+    if (motion && walking(motion.action)) waddle(a, motion.step, motion.walkBlend);
     else if (goal) waddle(a, time * 9);
     // A profile needs a level chin. Only look up toward the lens when facing it.
     const heading=a.body.rotation.y-angle, look=Math.min(0.85,tilt*0.93);
@@ -1004,5 +1498,5 @@ function createCharacterKit({T,group,mesh,box,ball,shade,tex,heart,white,cream,m
     a.head.parent.rotation.z-=look*Math.sin(heading);
 
   }
-  return {actor,pose,cleaningCorner,cleaners};
+  return {actor,pose,cleaningCorner,cleaners,officeLife};
 }
