@@ -9,6 +9,7 @@ function sourceLabel(s) {
 }
 function orcaState() {
   if (failed) return "연결 끊김";
+  if (orcaInfo.AlertsUnavailable) return "Orca 알림 보류";
   if (!orcaInfo.Enabled) return "로컬 전용";
   if (!orcaInfo.Updated) return "Orca 확인 중";
   return orcaInfo.Online ? "Orca 읽기 전용" : "Orca 오프라인";
@@ -30,6 +31,8 @@ function updateOrca() {
       (o.Waiting ? " (확인 대기 " + o.Waiting + "개)" : "") +
       ". 기존 Codex 기록 중 Orca에서 시작한 세션은 " + o.Linked + "개예요." +
       (o.Partial ? " 일부 항목을 가져오지 못했어요." : "");
+  if (o.AlertsUnavailable) $("#orcaSummary").textContent +=
+    " 열린 메인 대화를 확인할 수 없어 알림을 보류했어요. 5초마다 다시 확인해요.";
   const rooms = $("#orcaRooms");
   const content = Object.entries(o.Rooms || {}).map(([id, c]) => {
     const known = Object.hasOwn(projectNames, id);
@@ -82,7 +85,7 @@ function canOpen(s) {
 }
 function appPickerMarkup() {
   return '<label>대화 열기 앱<select id="conversationApp">' + selectFace + '<option value="orca">Orca</option><option value="gpt">GPT</option></select></label>' +
-    '<p>Orca를 선택하면 캐릭터나 이름표를 눌러 열린 대화 탭으로 이동해요. GPT를 선택하면 이름표로 Codex 앱을 열어요.</p>' +
+    '<p>Orca에서는 열려 있는 메인 대화만 알림을 받아요. 워커와 닫힌 대화는 알림에서 제외돼요. GPT를 선택하면 이름표로 Codex 앱을 열어요.</p>' +
     '<button class="primary" id="saveApp">저장</button><p role="status" id="appResult"></p>';
 }
 function bindAppPicker() {

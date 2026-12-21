@@ -26,7 +26,7 @@ const d=session("No notification","codex_work_desktop"), e=session("CLI","cli");
 publish.run(a.id,null,a.turn);
 publish.run(b.id,b.turn,b.turn);
 publish.run(c.id,c.turn,c.turn);
-const host=cp.spawn(process.argv[2],[],{env:{...process.env,CODEX_HOME:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:home}});
+const host=cp.spawn(process.argv[2],[],{windowsHide:true,env:{...process.env,CODEX_HOME:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:home,ORCA_USER_DATA_PATH:home}});
 host.stdout.once("data",async data=>{
  let browser;
  try {
@@ -73,6 +73,55 @@ host.stdout.once("data",async data=>{
   a.finish(last);
   publish.run(a.id,next,last);
   await check([a.id]);
+  const main=randomUUID(),worker=randomUUID();
+  const domain=new DatabaseSync(path.join(home,"agent-session-domain.db"));
+  const orch=new DatabaseSync(path.join(home,"orchestration.db"));
+  domain.exec("CREATE TABLE agent_session_records(session_id TEXT,record_json TEXT);CREATE TABLE agent_session_tabs(session_id TEXT,tab_id TEXT)");
+  orch.exec("CREATE TABLE dispatch_contexts(assignee_orca_session_id TEXT); CREATE TABLE worker_terminal_resources(pane_key TEXT)");
+  const open=id=>domain.prepare("INSERT INTO agent_session_tabs VALUES(?,?)").run(id,"structured-agent-session-"+id);
+  for(const [id,threadId] of [[main,b.id],[worker,a.id]]) {
+    domain.prepare("INSERT INTO agent_session_records VALUES(?,?)").run(id,JSON.stringify({
+      provider:"codex",location:{executionHostId:"local"},providerHandleChain:[{handle:{threadId}}]}));
+    open(id);
+  }
+  orch.prepare("INSERT INTO dispatch_contexts VALUES(?)").run(worker);
+  publish.run(b.id,b.turn,b.turn);
+  const switchApp=async app=>{
+    assert.equal(await page.evaluate(async app=>(await api("conversation-app",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(app)
+    })).status,app),204);
+    await page.reload();
+    await page.waitForFunction(app=>loaded && conversationApp===app,app);
+  };
+  await switchApp("orca");
+  await check([b.id]);
+  assert.equal(await page.evaluate(()=>sessions.length),5);
+  const letter=await page.evaluate(()=>notices.find(n=>n.Kind===7));
+  await page.click('#overview [data-filter="7"]');
+  await page.click("dialog .readAll");
+  domain.prepare("DELETE FROM agent_session_tabs WHERE session_id=?").run(main);
+  const stale=page.waitForResponse("**/mark-read");
+  await page.click("#confirmBatch");
+  assert.equal((await stale).status(),409);
+  await page.click("#close");
+  await check([]);
+  const orphan=randomUUID();
+  open(orphan);
+  await page.waitForFunction(()=>orcaInfo.AlertsUnavailable && document.querySelector("#source").textContent.includes("알림 보류"));
+  assert.equal(await page.evaluate(async s=>(await api("mark-read",{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({ID:s.ID,Unread:s.Unread})
+  },s.Workspace)).status,letter),503);
+  domain.prepare("DELETE FROM agent_session_tabs WHERE session_id=?").run(orphan);
+  await page.waitForFunction(()=>!orcaInfo.AlertsUnavailable && !document.querySelector("#locationInfo").textContent.includes("보류"));
+  await check([]);
+  orch.prepare("INSERT INTO worker_terminal_resources VALUES(?)").run("structured-agent-session-"+worker+":pane");
+  orch.exec("DELETE FROM dispatch_contexts");
+  open(main);
+  await check([b.id]);
+  await switchApp("gpt");
+  await check([a.id,b.id]);
+  domain.close();orch.close();
+  console.log("PASS Orca worker exclusions, close/reopen, GPT restore without modifying receipts");
   assert.deepEqual(errors,[]);
   console.log("PASS SQLite WAL, Codex read sync, archived, unpublished, CLI fallback, Orca, new turns and local receipt");
  } finally {await browser?.close();host.kill();db.close()}

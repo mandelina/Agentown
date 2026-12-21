@@ -62,7 +62,7 @@ function refreshAlerts() {
 function syncAlerts() {
   const rest = buildingAlerts.filter(a => a.Workspace !== selectedProject);
   for (const s of sessions) {
-    if (s.Status === questionRoom || s.Unread)
+    if (matchesRoom(s, questionRoom) || s.Unread)
       rest.push({Workspace: s.Workspace, ID: s.ID, Unread:s.Unread, Kind: s.Unread ? readingRoom : questionRoom});
   }
   buildingAlerts = rest;
@@ -79,7 +79,7 @@ function jumpAlert(kind) {
 }
 function focusSession(ref) {
   const s = sessions.find(s => s.ID === ref.ID);
-  if (!s || !(ref.Kind === readingRoom ? s.Unread : s.Status === ref.Kind)) {
+  if (!s || !matchesRoom(s, ref.Kind)) {
     notice("이미 처리된 요청이에요.");
     return;
   }
@@ -87,8 +87,7 @@ function focusSession(ref) {
   atlas.floor = assignedFloor(s);
   filter = ref.Kind === 0 ? -1 : ref.Kind;
   focusedID = s.ID;
-  const members = sessions.filter(item => onFloor(item) &&
-    (filter < 0 || (filter === readingRoom ? item.Unread : item.Status === filter)));
+  const members = sessions.filter(item => onFloor(item) && matchesRoom(item, filter));
   page = Math.floor(members.indexOf(s) / 6);
 }
 function places() {

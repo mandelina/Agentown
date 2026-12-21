@@ -15,7 +15,17 @@ const lines=[
   {type:"event_msg",payload:{type:"user_message",message:"hello"}},
 ];
 fs.writeFileSync(path.join(root,"sessions","one.jsonl"),lines.map(l=>JSON.stringify(l)).join("\n"));
-const host=cp.spawn(process.argv[2],[],{env:{...process.env,CODEX_HOME:root,LOCALAPPDATA:root}});
+const {DatabaseSync}=require("node:sqlite");
+const domain=new DatabaseSync(path.join(root,"agent-session-domain.db"));
+domain.exec(`CREATE TABLE agent_session_records(session_id TEXT,record_json TEXT);
+ CREATE TABLE agent_session_tabs(session_id TEXT,tab_id TEXT);
+ INSERT INTO agent_session_records VALUES('orca-2','{"provider":"gemini","location":{"executionHostId":"local"}}');
+ INSERT INTO agent_session_tabs VALUES('orca-2','structured-agent-session-orca-2');`);
+domain.close();
+const workers=new DatabaseSync(path.join(root,"orchestration.db"));
+workers.exec("CREATE TABLE dispatch_contexts(assignee_orca_session_id TEXT); CREATE TABLE worker_terminal_resources(pane_key TEXT)");
+workers.close();
+const host=cp.spawn(process.argv[2],[],{windowsHide:true,env:{...process.env,CODEX_HOME:root,LOCALAPPDATA:root,ORCA_USER_DATA_PATH:root}});
 host.stdout.once("data",async data=>{
  let browser;
  try {

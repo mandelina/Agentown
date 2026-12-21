@@ -31,15 +31,8 @@ func lookupTarget(s Session) chatTarget {
 	if !s.OrcaOnly && !threadID.MatchString(s.ID) {
 		return chatTarget{}
 	}
-	root := os.Getenv("ORCA_USER_DATA_PATH")
-	if root == "" {
-		root = filepath.Join(os.Getenv("APPDATA"), "orca")
-	}
-	if !localPath(root) {
-		return chatTarget{}
-	}
-	file := filepath.Join(root, "agent-session-domain.db")
-	if info, err := os.Lstat(file); err != nil || !info.Mode().IsRegular() {
+	file := orcaDatabase("agent-session-domain.db")
+	if file == "" {
 		return chatTarget{}
 	}
 	return readTarget(file, s, "WITH ")

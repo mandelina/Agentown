@@ -46,7 +46,7 @@ type directory struct {
 }
 
 func unread(receipts string, s Session) bool {
-	if s.completion == "" {
+	if s.Muted || s.completion == "" {
 		return false
 	}
 	// A Codex notification (including an explicit "mark unread") takes
@@ -97,6 +97,9 @@ func buildingDirectory(store string, sessions []Session) directory {
 			count.Working++
 		}
 		d.Counts[s.Workspace] = count
+		if s.Muted && s.Status != 0 {
+			continue
+		}
 		ref := alertRef{Workspace: s.Workspace, ID: s.ID, Title: s.Title, Updated: s.Updated, OrcaOnly: s.OrcaOnly}
 		ref.Provider, ref.Profile, ref.Orca = s.Provider, s.Profile, s.Orca
 		if s.Status == 0 {

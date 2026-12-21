@@ -21,6 +21,7 @@ const api = (name, options = {}, workspace = selectedProject) =>
     headers: { ...options.headers, "X-Baby-Project": workspace },
   });
 function connectionText() {
+  if (!failed && orcaInfo.AlertsUnavailable) return "Orca 메인 탭을 확인할 수 없어 알림을 잠시 보류하고 있어요.";
   return failed
     ? "로컬 연결 끊김"
     : !selectedProject
@@ -42,7 +43,8 @@ async function discover(revision) {
     if (revision!==atlas.revision || snapshot!==readRevision || atlas.busy) return;
     prefs=next;
   }
-  const changed = !discovered || Version !== slotVersion || JSON.stringify(projectNames) !== JSON.stringify(names)
+  const changed = !discovered || Orca.AlertsUnavailable !== orcaInfo.AlertsUnavailable ||
+    Version !== slotVersion || JSON.stringify(projectNames) !== JSON.stringify(names)
     || JSON.stringify(dormant)!==JSON.stringify(Dormant) || Saved!==slotsSaved;
   dormant=Dormant;
   slotVersion = Version;
@@ -286,12 +288,16 @@ function updatedAt(s) {
         : Math.floor(mins / 1440) + "일 전";
 }
 const questionRoom = 5, readingRoom = 7;
+function matchesRoom(s, kind) {
+  if (kind === readingRoom) return !!s.Unread;
+  return kind < 0 || (s.Status === kind && (!s.Muted || kind === 0));
+}
 function specialRoom() {
   return inLounge() || filter === questionRoom || filter === readingRoom;
 }
 function away(s) {
   if (inLounge()) return false;
-  return (s.Status === questionRoom && filter !== questionRoom) ||
+  return (matchesRoom(s, questionRoom) && filter !== questionRoom) ||
     (!!s.Unread && filter !== readingRoom);
 }
 function visit(s) {
@@ -461,9 +467,7 @@ function render() {
         color = sessionColor(s, i);
       return { ...s, big: grown(s), color, name: custom.name || names[color] };
     })
-    .filter((s) =>
-      filter === readingRoom ? s.Unread : filter < 0 || s.Status === filter,
-    );
+    .filter(s => matchesRoom(s, filter));
   const pages = Math.max(1, Math.ceil(visible.length / 6));
   page = Math.min(page, pages - 1);
   people = visible.slice(page * 6, page * 6 + 6);
@@ -525,7 +529,7 @@ function render() {
       .join("") +
     '</select><select id="roomFilter" aria-label="현재 프로젝트 상태 필터">' + selectFace +
     statusFilters.map(([kind,label]) => {
-      const count = group.filter(s => kind < 0 || (kind === readingRoom ? s.Unread : s.Status === kind)).length;
+      const count = group.filter(s => matchesRoom(s, kind)).length;
       return '<option value="' + kind + '"' + (filter === kind ? ' selected' : '') + '>' +
         (kind === -1 ? (list ? "전체 층" : "현재 층") : label) + " · " + count + '</option>';
     }).join("") + "</select></div>";
@@ -562,7 +566,7 @@ function render() {
           esc(latest(s)) +
           '">' +
           esc(s.OrcaOnly ? s.Activity : !isThread(s.ID) ? "상세에서 확인" :
-            s.Unread ? "안 읽음 · " + appName() + "에서 열기" : s.Status === questionRoom ? appName() + "에서 답하기" : latest(s)) +
+            s.Unread ? "안 읽음 · " + appName() + "에서 열기" : matchesRoom(s, questionRoom) ? appName() + "에서 답하기" : latest(s)) +
           "</small><small>" +
           esc([s.name, sourceLabel(s), floorName(assignedFloor(s))].join(" · ")) +
           "</small></div>" +
@@ -1189,7 +1193,7 @@ function filterRoom(v) {
   focusedID = "";
   pausedCharacter = null;
   if (list && (v === questionRoom || v === readingRoom)) {
-    const target = sessions.find(s => v === questionRoom ? s.Status === questionRoom : s.Unread);
+    const target = sessions.find(s => matchesRoom(s, v));
     if (target) return enterProject(target.Workspace, assignedFloor(target), false, undefined,
       {ID: target.ID, Kind: v});
   }
@@ -1300,7 +1304,7 @@ function applySessions(data) {
     const changes = data.filter((s) => {
       let prev = sessions.find((q) => q.ID === s.ID);
       return (
-        prev && prev.Status !== s.Status && (s.Status === 1 || s.Status >= 4)
+        !s.Muted && prev && prev.Status !== s.Status && (s.Status === 1 || s.Status >= 4)
       );
     });
     if (changes.length)
@@ -1310,7 +1314,7 @@ function applySessions(data) {
   }
   for (const item of data) {
     const prev = sessions.find(q => q.ID === item.ID);
-    if (prev && assignedFloor(prev) !== assignedFloor(item))
+    if (!item.Muted && prev && assignedFloor(prev) !== assignedFloor(item))
       notice(workTitle(item) + " · " + floorName(assignedFloor(item)) + " 이동 · 제목 변경");
   }
   if (filter === readingRoom && sessions.some(s => onFloor(s) && s.Unread) &&

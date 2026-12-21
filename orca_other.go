@@ -15,7 +15,8 @@ func installedOrca() string {
 	}
 	return path
 }
-func hideOrca(cmd *exec.Cmd) {}
-func warmOrca()              {}
+func hideOrca(cmd *exec.Cmd)               {}
+func warmOrca()                            {}
+func orcaMainIDs() (map[string]bool, bool) { return nil, false }
 
 func focusOrca(context.Context, Session) error { return exec.ErrNotFound }

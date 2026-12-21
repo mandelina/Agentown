@@ -34,6 +34,7 @@ type Session struct {
 	Profile                      string `json:",omitempty"`
 	Orca                         bool   `json:",omitempty"`
 	OrcaOnly                     bool   `json:",omitempty"`
+	Muted                        bool   `json:",omitempty"`
 	logPath, completion          string
 	readRevision                 string
 	readUnavailable              bool
@@ -321,7 +322,7 @@ func (state *codexReceipts) markRead(w http.ResponseWriter, r *http.Request, hom
 		return
 	}
 	for _, s := range items {
-		if s.ID == req.ID && !s.OrcaOnly && s.letterToken() == req.Unread {
+		if s.ID == req.ID && !s.OrcaOnly && !s.Muted && s.letterToken() == req.Unread {
 			if s.readUnavailable {
 				w.WriteHeader(http.StatusServiceUnavailable)
 				return
@@ -660,6 +661,21 @@ func main() {
 			readState.syncCodexReadState(home, localRows)
 		}
 		scanned, report := bridge.snapshot(localRows)
+		target := conversationApp(targetFile, report.Enabled)
+		if runtime.GOOS == "windows" && target == "orca" &&
+			(endpoint == "directory" || endpoint == "sessions" || endpoint == "mark-read" || endpoint == "reply-preview") {
+			ids, ok := orcaMainIDs()
+			if !ok && (endpoint == "mark-read" || endpoint == "reply-preview") {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			report.AlertsUnavailable = !ok
+			// Unresolved CLI counts cannot establish ownership of a main tab.
+			report.Waiting = 0
+			for i := range scanned {
+				scanned[i].Muted = !ids[scanned[i].ID]
+			}
+		}
 		personal := themes.characters != nil && len(themes.active()) != 0
 		if endpoint == "directory" {
 			loadTitles(home, scanned)
@@ -674,7 +690,7 @@ func main() {
 				ConversationApp string
 				CanFocusOrca    bool
 				LoungeStart     bool
-			}{d, report, conversationApp(targetFile, report.Enabled), runtime.GOOS == "windows", pinErr == nil})
+			}{d, report, target, runtime.GOOS == "windows", pinErr == nil})
 			return
 		}
 		if endpoint == "projects" {
@@ -724,7 +740,7 @@ func main() {
 		case "messages":
 			serveMail(w, r, home, workspace, ids)
 		case "open-thread":
-			if runtime.GOOS == "windows" && conversationApp(targetFile, report.Enabled) == "orca" {
+			if runtime.GOOS == "windows" && target == "orca" {
 				// The snapshot is request-local. Let other requests proceed during UI automation.
 				mu.Unlock()
 				defer mu.Lock()

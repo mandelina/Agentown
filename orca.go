@@ -33,6 +33,7 @@ type orcaEnvelope struct {
 }
 
 type orcaReport struct {
+	AlertsUnavailable                          bool
 	Enabled, Online, Partial                   bool
 	Updated                                    int64
 	Agents, Linked, Added, Unresolved, Waiting int

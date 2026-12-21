@@ -745,7 +745,7 @@ function createWorld() {
     anchors = [];
     const key = JSON.stringify([
       inLounge() ? loungeState.roster : null, !!quietRoom(), quietRoom() && cleaningRoom(), filter === readingRoom, filter === questionRoom,
-      people.map((s) => [s.Workspace, s.ID, s.big, s.color, !!s.Unread, s.Status === questionRoom]),
+      people.map((s) => [s.Workspace, s.ID, s.big, s.color, !!s.Unread, matchesRoom(s, questionRoom)]),
       prefs.theme,
       prefs.rug,
       prefs.cat,
