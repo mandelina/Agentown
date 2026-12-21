@@ -68,6 +68,9 @@ canvas {
 #logo {
   width: 39px;
 }
+#logo.portraitLogo {
+  image-rendering: auto;
+}
 nav {
   height: 100%;
   margin-left: 34px;

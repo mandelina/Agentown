@@ -1107,8 +1107,17 @@ logoContext.fillStyle = "#7051df";
   }),
 );
 const favicon = document.createElement("canvas");
-favicon.width = favicon.height = 16;
-favicon.getContext("2d").drawImage(logo, 1, 3);
+if (personalMode) {
+  logo.classList.add("portraitLogo");
+  logo.width = logo.height = 186;
+  logoContext.translate(-27, -38);
+  portrait(logoContext, 0, false);
+  favicon.width = favicon.height = 64;
+  favicon.getContext("2d").drawImage(logo, 0, 0, 64, 64);
+} else {
+  favicon.width = favicon.height = 16;
+  favicon.getContext("2d").drawImage(logo, 1, 3);
+}
 $('link[rel="icon"]').href = favicon.toDataURL();
 $("#edit").onclick = () => {
   dialog(
