@@ -74,11 +74,11 @@ type receiptRow struct {
 }
 
 // SQLite owns these NUL-terminated strings for the duration of the callback.
-func receiptString(p *byte) string {
+func sqliteString(p *byte, limit int) string {
 	if p == nil {
 		return ""
 	}
-	for i := 0; i <= 128; i++ {
+	for i := 0; i <= limit; i++ {
 		if *(*byte)(unsafe.Add(unsafe.Pointer(p), i)) == 0 {
 			return string(unsafe.Slice(p, i))
 		}
@@ -86,16 +86,21 @@ func receiptString(p *byte) string {
 	return ""
 }
 
-var collectReceipt = syscall.NewCallbackCDecl(func(out *[]receiptRow, count uintptr, values **byte, _ **byte) uintptr {
+type sqliteResult struct {
+	rows  []receiptRow
+	limit int
+}
+
+var collectReceipt = syscall.NewCallbackCDecl(func(out *sqliteResult, count uintptr, values **byte, _ **byte) uintptr {
 	if count != 2 || values == nil {
 		return 1
 	}
 	cols := unsafe.Slice(values, 2)
-	i, err := strconv.Atoi(receiptString(cols[0]))
+	i, err := strconv.Atoi(sqliteString(cols[0], 128))
 	if err != nil {
 		return 1
 	}
-	*out = append(*out, receiptRow{i, receiptString(cols[1])})
+	out.rows = append(out.rows, receiptRow{i, sqliteString(cols[1], out.limit)})
 	return 0
 })
 var windowsSQLite = func() *syscall.LazyDLL {
@@ -107,6 +112,10 @@ var windowsSQLite = func() *syscall.LazyDLL {
 }()
 
 func queryReceipts(file, query string) ([]receiptRow, bool) {
+	return queryMetadata(file, query, 128)
+}
+
+func queryMetadata(file, query string, limit int) ([]receiptRow, bool) {
 	dll := windowsSQLite
 	if dll == nil {
 		return nil, false
@@ -138,11 +147,11 @@ func queryReceipts(file, query string) ([]receiptRow, bool) {
 	if err != nil {
 		return nil, false
 	}
-	var result []receiptRow
+	result := sqliteResult{limit: limit}
 	var pin runtime.Pinner
 	pin.Pin(&result)
 	defer pin.Unpin()
 	rc, _, _ = execSQL.Call(db, uintptr(unsafe.Pointer(sql)), collectReceipt, uintptr(unsafe.Pointer(&result)), 0)
 	runtime.KeepAlive(sql)
-	return result, rc == 0
+	return result.rows, rc == 0
 }

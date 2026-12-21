@@ -115,6 +115,83 @@ async function codex(params) {
   assert.match(await page.innerText("dialog .readStatus"),/읽음 2건/);
   await check([]);
   for (const id of [a,b]) assert.equal(row(id).first_unread_turn,null);
+  // Simulate only the window switch. Use real HTTP and Codex receipts in the
+  // disposable home. No desktop tab is ever invoked by this test.
+  await external(a,"unread");
+  await external(b,"unread");
+  await page.reload();
+  await check([a,b]);
+  const other=row(b);
+  const opened={status:204,headers:{"X-Baby-Opened":"orca"}};
+  let response={status:503},writes=0;
+  page.on("request",req=>{if(req.url().endsWith("/mark-read")) writes++});
+  await page.route("**/open-thread",route=>route.fulfill(response));
+  const open=()=>page.evaluate(async id=>{
+    conversationApp="orca";
+    await goSession(sessions.find(s=>s.ID===id));
+  },a);
+  await open();
+  response={status:204}; // GPT launch or unconfirmed response
+  await open();
+  assert.equal(writes,0);
+  response=opened;
+  await page.route("**/open-thread",async route=>{
+    await external(a,"read");
+    await external(a,"unread");
+    await route.fulfill(opened);
+  },{times:1});
+  const obsolete=page.waitForResponse("**/mark-read");
+  await open();
+  assert.equal((await obsolete).status(),409);
+  assert.notEqual(row(a).first_unread_turn,null);
+  await page.reload();
+  await check([a,b]);
+  const confirmed=page.waitForResponse("**/mark-read");
+  await page.evaluate(()=>{conversationApp="orca"});
+  await page.locator(".sessionRow").filter({hasText:"First"}).locator(".item").click();
+  assert.equal((await confirmed).status(),204);
+  await check([b]);
+  assert.equal(row(a).first_unread_turn,null);
+  assert.deepEqual(row(b),other);
+  await open();
+  assert.equal(writes,2);
+  await page.reload();
+  await check([b]);
+  // Hide the simulated document before a delayed response. Restoring visibility
+  // must not let a failed request expose history. The server decides the app.
+  await page.evaluate(async id=>{
+    const original=window.fetch;
+    let release,hidden=false;
+    Object.defineProperty(document,"hidden",{configurable:true,get:()=>hidden});
+    window.fetch=(url,opts)=>url==="open-thread"
+      ? new Promise(resolve=>{release=resolve}) : original(url,opts);
+    try {
+      const session=sessions.find(s=>s.ID===id);
+      conversationApp="orca";
+      const failed=goSession(session);
+      hidden=true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      hidden=false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      release(new Response(null,{status:410}));
+      await failed;
+      if (modal.open || document.querySelector("#chatLog")) throw Error("hidden history reopened");
+      conversationApp="gpt";
+      const pending=goSession(session);
+      hidden=true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      release(new Response(null,{status:204,headers:{"X-Baby-Opened":"orca"}}));
+      await pending;
+    } finally {
+      delete document.hidden;
+      window.fetch=original;
+    }
+  },b);
+  assert.equal(writes,3);
+  assert.equal(row(b).first_unread_turn,null);
+  await check([]);
+  console.log("PASS hidden window, late failure, stale GPT preference and confirmed Orca activation");
+  console.log("PASS Orca auto-read, failed switch, unconfirmed launch, stale revision, repeat, isolated session");
   assert.deepEqual(errors,[]);
   console.log("PASS installed Codex API, browser click, DB revision, independent session, reload, external read/unread and stale action");
  } finally{await browser?.close();host.kill();db.close()}

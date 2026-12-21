@@ -47,3 +47,49 @@ func TestSessionTitles(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+func TestConversationApp(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app")
+	if conversationApp(file, false) != "gpt" || conversationApp(file, true) != "orca" {
+		t.Fatal("defaults")
+	}
+	for _, target := range []string{"gpt", "orca", "unknown"} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`"`+target+`"`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		saveConversationApp(w, r, file)
+		if target == "unknown" {
+			if w.Code != 400 || conversationApp(file, false) != "orca" {
+				t.Fatal("invalid setting accepted")
+			}
+		} else if w.Code != 204 || conversationApp(file, false) != target || conversationApp(file, true) != target {
+			t.Fatal(target)
+		}
+	}
+}
+
+func TestOrcaFocusScope(t *testing.T) {
+	for _, id := range []string{"orca-known", "orca-other"} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"ID":"`+id+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		called := false
+		openOrcaThread(w, r, []Session{{ID: "orca-known", OrcaOnly: true}}, func(s Session) error { called = true; return nil })
+		if id == "orca-known" && (!called || w.Code != 204) || id != "orca-known" && (called || w.Code != 400) {
+			t.Fatal(id)
+		}
+	}
+}
+
+func TestOrcaConfirmationHeader(t *testing.T) {
+	const id = "019521ab-117c-7db5-8511-8c2fae12db53"
+	for _, outcome := range []error{nil, errClosedTab, errUnlinked, errors.New("no selection")} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(`{"ID":"`+id+`"}`))
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		openOrcaThread(w, r, []Session{{ID: id}}, func(Session) error { return outcome })
+		if (w.Header().Get("X-Baby-Opened") == "orca") != (outcome == nil) {
+			t.Fatalf("incorrect confirmation for %v", outcome)
+		}
+	}
+}

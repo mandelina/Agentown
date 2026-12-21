@@ -279,7 +279,7 @@ function drawDormant() {
     '<p>'+(cleaningRoom() ? '담당 캐릭터가 밀대로 리뷰실을 청소해요.' : personalMode ? cleanerStory : '고양이가 낮잠을 자는 동안 청소 로봇이 방을 돌봐요.')+'</p>'+
     '<p>최근 7일의 최신 기록 100개 안에 이 프로젝트의 세션이 없어요. 세션이 다시 보이면 이 자리에서 방이 열려요.</p>'+
     (world ? '<button data-level="building">건물로 돌아가기</button>' :
-      '<select id="project" aria-label="프로젝트">'+roomSlots.filter(Boolean).map(key=>
+      '<select id="project" aria-label="프로젝트">' + selectFace + roomSlots.filter(Boolean).map(key=>
         '<option value="'+esc(key)+'" '+(key===id?"selected":"")+'>'+esc(roomTitle(key))+'</option>').join("")+'</select>')+'</div>';
   if (!world) {
     $("#locationInfo").innerHTML="<h1>휴면 중</h1>";

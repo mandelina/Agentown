@@ -19,8 +19,8 @@ import (
 // Decode only routing and display metadata. Orca also returns transcript previews,
 // prompts and tool inputs; these must not be retained or sent to the browser.
 type orcaAgent struct {
-	OrcaSessionID, Agent, State, WorktreeID, HostID, Title string
-	UpdatedAt                                              int64
+	OrcaSessionID, Agent, State, WorktreeID, HostID, Title, Kind string
+	UpdatedAt                                                    int64
 }
 type orcaWorkspace struct{ WorktreeID, HostID, Path string }
 type orcaEnvelope struct {

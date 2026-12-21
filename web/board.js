@@ -38,9 +38,12 @@ function boardMarkup() {
 }
 function drawBoard(board) {
   const select = board.querySelector("select");
-  const options = '<option value="">모든 프로젝트</option>' + roomSlots.filter(id=>id && !resting(id)).map(id =>
+  const options = selectFace + '<option value="">모든 프로젝트</option>' + roomSlots.filter(id=>id && !resting(id)).map(id =>
     '<option value="' + esc(id) + '">' + esc(projectNames[id]) + '</option>').join("");
-  if (select.innerHTML !== options) select.innerHTML = options;
+  if (select.renderedOptions !== options) {
+    select.innerHTML = options;
+    select.renderedOptions = options;
+  }
   select.value = boardProject;
   select.onchange = () => {
     boardProject = select.value;
@@ -153,7 +156,7 @@ document.addEventListener("click", e => {
   }
   if (button.dataset.notice && !failed) {
     const n = notices.find(n => noticeKey(n) === button.dataset.notice);
-    if (n) openNotice(n);
+    if (n) directOrca(n) ? goSession(n) : openNotice(n);
   }
   if (button.dataset.roomId) enterProject(button.dataset.roomId,1,true);
 });
@@ -277,7 +280,7 @@ async function expandReply(anchor) {
     const {Text} = await response.json();
     if (controller.signal.aborted || !anchor.getClientRects().length || failed) return;
     bubble.innerHTML = "<strong></strong><span></span>";
-    bubble.firstChild.textContent = isThread(ref.ID) ? "답장 왔어요  ·  Codex에서 열기 ↗" : "답장 왔어요";
+    bubble.firstChild.textContent = isThread(ref.ID) ? "답장 왔어요  ·  " + appName() + "에서 열기 ↗" : "답장 왔어요";
     bubble.lastChild.textContent = Text;
     bubble.onclick = e => {
       e.stopPropagation();

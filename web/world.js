@@ -1042,8 +1042,7 @@ function createWorld() {
           walk(a, cast(e));
         }
       } else if (a && Math.hypot(e.clientX - pointer.x, e.clientY - pointer.y) < 4) {
-        if (pointer.question || away(a.s)) visit(a.s);
-        else selectCharacter(a.s);
+        clickCharacter(a.s, e.ctrlKey, pointer.question);
       }
     } else if (!pointer.rotate && !pointer.drag) selectCharacter(null);
     pointer = null;

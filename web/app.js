@@ -32,7 +32,7 @@ async function discover(revision) {
   const r = await api("directory");
   checkCharacterSave(r);
   if (!r.ok) throw Error();
-  const {Names: names, Dormant = {}, Slots, Counts, Working, Alerts, Approvals, Saved, Version, Orca, LoungeStart} = await r.json(),
+  const {Names: names, Dormant = {}, Slots, Counts, Working, Alerts, Approvals, Saved, Version, Orca, ConversationApp, CanFocusOrca, LoungeStart} = await r.json(),
     keys = Object.keys(names);
   if (revision !== atlas.revision || snapshot !== readRevision || atlas.busy) return;
   const wasResting=resting();
@@ -73,6 +73,8 @@ async function discover(revision) {
   discovered = true;
   projectNames = names;
   orcaInfo = Orca;
+  $("#appPicker").hidden = !CanFocusOrca;
+  conversationApp = CanFocusOrca && ConversationApp === "orca" ? "orca" : "gpt";
   updateNotices(Alerts, Approvals);
   updateOrca();
   refreshAlerts();
@@ -293,6 +295,7 @@ function away(s) {
     (!!s.Unread && filter !== readingRoom);
 }
 function visit(s) {
+  if (directOrca(s)) return goSession(s);
   if (inLounge()) return openGuest(s);
   if (away(s)) {
     enterProject(s.Workspace, assignedFloor(s), false, undefined,
@@ -302,8 +305,17 @@ function visit(s) {
   openCharacter(s);
 }
 function openCharacter(s) {
+  if (directOrca(s)) return goSession(s);
   if (s.OrcaOnly) detail(visible.findIndex((item) => item.ID === s.ID));
   else goSession(s);
+}
+function directOrca(s) {
+  return conversationApp === "orca" && s && canOpen(s);
+}
+function clickCharacter(s, pause, question = false) {
+  if (pause) return selectCharacter(s);
+  if (directOrca(s) || question || away(s)) return visit(s);
+  return selectCharacter(s);
 }
 
 // Selection survives hover and list reordering, but belongs to the current room.
@@ -317,9 +329,10 @@ function syncSelection() {
   if (people.length) {
     const action = pausedCharacter ? "한 번 더 누르면 다시 움직여요" :
       inLounge() || filter === readingRoom ? "캐릭터를 누르면 편지 확인" : "캐릭터를 누르면 작업 확인";
-    const destination = people.some(s => s.OrcaOnly) ? "이름표로 세션·상태 열기" : "이름표로 Codex 열기";
+    const destination = people.some(s => s.OrcaOnly || !canOpen(s)) ? "이름표로 세션·상태 열기" : "이름표로 " + appName() + " 열기";
     $("#hint").textContent = !pausedCharacter && people.every(away)
       ? "빈자리 이름표를 눌러 질문이나 답변을 확인하세요" : action.replace("캐릭터",personalMode ? "캐릭터" : "번호") + " · " + destination;
+    if (people.some(directOrca)) $("#hint").textContent = "클릭하면 Orca 대화 열기 · Ctrl+클릭으로 멈춤 또는 재개";
   }
   if (!tag) return;
   const row = inLounge()
@@ -378,12 +391,12 @@ function drawStatusProjects() {
       const rows = workingSessions.filter(s => s.Workspace === id);
       if (!rows.length) return "";
       return '<h3>' + esc(projectNames[id]) + ' · ' + rows.length + '</h3>' + rows.map(s => {
-        const direct = !s.OrcaOnly && isThread(s.ID);
+        const direct = canOpen(s);
         const key = esc(noticeKey(s));
         const where = floorName(noticeFloor(s)) + " · " + projectNames[id];
         return '<div class="workingCard"><button class="destination workingRow" data-working="' + key + '"><b>' +
           dot(0) + ' ' + esc(noticeTitle(s)) + '</b><small>' + esc(updatedAt(s)) + ' · ' +
-          (direct ? 'Codex에서 열기 ↗' : '상세 보기 ›') + '</small></button>' +
+          (direct ? appName() + '에서 열기 ↗' : '상세 보기 ›') + '</small></button>' +
           '<button class="visitRoom" data-visit="' + key + '" title="' + esc(where) +
           '" aria-label="' + esc(noticeTitle(s) + " · " + where + " 방으로 가기") + '">' +
           '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
@@ -495,7 +508,7 @@ function render() {
   $("#home").classList.toggle("active", !list);
   $("#log").classList.toggle("active", list);
   $("#controls").innerHTML =
-    '<div class="roomSelectors"><select aria-label="프로젝트" id="project"><option value="" disabled ' +
+    '<div class="roomSelectors"><select aria-label="프로젝트" id="project">' + selectFace + '<option value="" disabled ' +
     (!selectedProject ? "selected" : "") +
     ">프로젝트 선택</option>" +
     Object.keys(world ? projectNames : {...projectNames,...dormant})
@@ -510,7 +523,7 @@ function render() {
           "</option>",
       )
       .join("") +
-    '</select><select id="roomFilter" aria-label="현재 프로젝트 상태 필터">' +
+    '</select><select id="roomFilter" aria-label="현재 프로젝트 상태 필터">' + selectFace +
     statusFilters.map(([kind,label]) => {
       const count = group.filter(s => kind < 0 || (kind === readingRoom ? s.Unread : s.Status === kind)).length;
       return '<option value="' + kind + '"' + (filter === kind ? ' selected' : '') + '>' +
@@ -549,7 +562,7 @@ function render() {
           esc(latest(s)) +
           '">' +
           esc(s.OrcaOnly ? s.Activity : !isThread(s.ID) ? "상세에서 확인" :
-            s.Unread ? "안 읽음 · Codex에서 열기" : s.Status === questionRoom ? "Codex에서 답하기" : latest(s)) +
+            s.Unread ? "안 읽음 · " + appName() + "에서 열기" : s.Status === questionRoom ? appName() + "에서 답하기" : latest(s)) +
           "</small><small>" +
           esc([s.name, sourceLabel(s), floorName(assignedFloor(s))].join(" · ")) +
           "</small></div>" +
@@ -630,7 +643,8 @@ function finish() {
   render();
 }
 let activeChat;
-function forgetChat() {
+function forgetChat(keepConfirmation = false) {
+  if (!keepConfirmation) cancelOpening();
   activeChat?.abort();
   activeChat = null;
   $("#chatLog")?.replaceChildren();
@@ -641,8 +655,8 @@ modal.addEventListener("close", () => {
     modal.replaceChildren();
   }
 });
-function lockConversation(preserveDraft = false) {
-  forgetChat();
+function lockConversation(preserveDraft = false, keepConfirmation = false) {
+  forgetChat(keepConfirmation);
   const hint = $("#chatHint");
   if (hint)
     hint.textContent = "대화를 숨겼어요. 새로고침으로 다시 볼 수 있습니다.";
@@ -660,36 +674,87 @@ function lockConversation(preserveDraft = false) {
   }
 }
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) lockConversation(true);
+  if (!document.hidden) return;
+  // Switching to Orca can hide this window before the HTTP response arrives.
+  // Never reopen a hidden conversation, even if we regain focus first.
+  if (opening) opening.dismissed = true;
+  lockConversation(true, true);
 });
 window.addEventListener("pagehide", lockConversation);
 let opening = null;
+function cancelOpening() {
+  opening?.abort();
+  opening = null;
+}
+window.addEventListener("click", e => {
+  // A canvas click follows the pointerup that started the same request.
+  if (e.target !== $("#scene")) cancelOpening();
+}, true);
+document.addEventListener("change", cancelOpening, true);
+
 const isThread = (id) =>
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
 async function goSession(s) {
-  if (!s || !isThread(s.ID)) {
+  if (!s || !canOpen(s)) {
     notice("이 기록은 바로 열 수 없어요. 목록에서 상세를 눌러 주세요.");
     return;
   }
-  if (opening === s.ID) return;
-  opening = s.ID;
+  cancelOpening();
+  const request = opening = new AbortController();
+  // Keep the exact notification shown at click time, even if polling replaces it.
+  const letter = s.Unread && !s.OrcaOnly
+    ? {Workspace: s.Workspace, ID: s.ID, Unread: s.Unread} : null;
+  const project = selectedProject, wasOpen = modal.open;
+  const current = () => opening === request && !request.dismissed && !document.hidden &&
+    selectedProject === project && modal.open === wasOpen;
   try {
     const r = await api("open-thread", {
+      signal: request.signal,
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ID: s.ID }),
     }, s.Workspace);
+    if (letter && r.status === 204 && r.headers.get("X-Baby-Opened") === "orca" &&
+        opening === request && !request.signal.aborted) {
+      const result = await saveReadReceipt(letter);
+      if (current() && (result === "unavailable" || result === "error"))
+        notice("Orca에서 대화를 열었지만 읽음 상태를 저장하지 못했어요.");
+      return;
+    }
+    if (!current()) return;
+    if (conversationApp === "orca" && !s.OrcaOnly && (r.status === 410 || r.status === 404)) {
+      const reason = r.status === 410 ? "이 대화의 Orca 탭은 닫혀 있어요." : "이 기록에 연결된 Orca 탭이 없어요.";
+      if (modal.open && $("#chatLog")?.dataset.session === s.ID) {
+        $("#chatHint").textContent = reason;
+      } else {
+        const globalRow = [...workingSessions, ...notices].find(row =>
+          row.ID === s.ID && row.Workspace === s.Workspace);
+        if (globalRow) {
+          openNotice(globalRow);
+          const note = document.createElement("p");
+          note.textContent = reason;
+          $(".chatView").before(note);
+        } else if (s.Workspace === selectedProject) {
+          dialog("대화 기록", "<p>" + reason + "</p>" + chatMarkup());
+          showChat(s);
+        } else {
+          notice(reason);
+          return;
+        }
+        $("#openChat").hidden = true;
+      }
+      return;
+    }
     if (!r.ok) throw Error();
   } catch {
+    if (!current()) return;
     const message =
-      "세션을 열 수 없어요. Codex 앱 설치와 연결 설정을 확인하세요.";
-    const hint = modal.querySelector("#chatHint, .readStatus, #statusError");
+      conversationApp === "orca" ? "Orca에서 대화를 찾지 못했어요. 사이드바에 해당 대화를 펼치고 제목이 중복되는지 확인해 주세요." : "GPT 대화를 열 수 없어요. Codex 앱 설치와 연결 설정을 확인하세요.";
+    const hint = modal.querySelector("#orcaOpenStatus") || modal.querySelector("#chatHint, .readStatus, #statusError");
     if (modal.open && hint) hint.textContent = message;
     else notice(message);
   } finally {
-    setTimeout(() => {
-      if (opening === s.ID) opening = null;
-    }, 500);
+    if (opening === request) opening = null;
   }
 }
 function readButton(s, title) {
@@ -799,7 +864,7 @@ function confirmReadAll(items, scope, returnToBoard) {
   };
 }
 function chatMarkup() {
-  return '<div class="chatView"><div class="top"><h3>최근 대화</h3><button id="reloadChat">새로고침</button></div><small id="chatHint" role="status"></small><div id="chatLog" tabindex="0" aria-label="최근 대화"></div><button id="markRead" hidden>읽었어요 · 자리로 보내기</button> <button id="openChat" hidden>Codex 앱에서 열기 ↗</button></div>';
+  return '<div class="chatView"><div class="top"><h3>최근 대화</h3><button id="reloadChat">새로고침</button></div><small id="chatHint" role="status"></small><div id="chatLog" tabindex="0" aria-label="최근 대화"></div><button id="markRead" hidden>읽었어요 · 자리로 보내기</button> <button id="openChat" hidden>' + appName() + '에서 열기 ↗</button></div>';
 }
 function showChat(s) {
   const log = $("#chatLog"),
@@ -905,7 +970,7 @@ function detail(i) {
           s.Files.map((f) => esc(f.split("/").pop())).join("<br>") +
           "</details>"
         : "") +
-      '<label>업무 층<select id="floorPin"><option value="0">자동 추천 · ' +
+      '<label>업무 층<select id="floorPin">' + selectFace + '<option value="0">자동 추천 · ' +
       floorName(recommendation(s)) + '</option>' +
       [1,2,3].map(n => '<option value="' + n + '">' + floorName(n) + ' 고정</option>').join("") +
       '</select></label><small>업무명과 세션 제목으로 추천해요. 층을 지정하면 직접 바꾸기 전까지 유지돼요.</small>' +
@@ -948,6 +1013,15 @@ function detail(i) {
     const note = document.createElement("p");
     note.textContent = "Orca 읽기 전용 · 상태만 표시합니다. 원본 대화와 요청은 Orca에서 확인하세요.";
     $(".chatView").after(note);
+    if (canOpen(s)) {
+      const button = document.createElement("button");
+      button.textContent = "Orca에서 열기 ↗";
+      button.onclick = () => goSession(s);
+      const status = document.createElement("p");
+      status.id = "orcaOpenStatus";
+      status.setAttribute("role", "status");
+      note.after(button, status);
+    }
   } else showChat(s);
   paint();
   modal.querySelectorAll("[data-color]").forEach(
@@ -1039,7 +1113,7 @@ $('link[rel="icon"]').href = favicon.toDataURL();
 $("#edit").onclick = () => {
   dialog(
     "사무실 꾸미기",
-    '<h3>세션 생성 후 성장 시점</h3><select id="growth"><option value="1">1시간</option><option value="6">6시간</option><option value="24">하루</option><option value="72">3일</option><option value="168">7일</option></select><h3>인테리어</h3><select id="theme"><option>허니 우드</option><option>민트 가든</option><option>라벤더</option></select>' +
+    '<h3>세션 생성 후 성장 시점</h3><select id="growth">' + selectFace + '<option value="1">1시간</option><option value="6">6시간</option><option value="24">하루</option><option value="72">3일</option><option value="168">7일</option></select><h3>인테리어</h3><select id="theme">' + selectFace + '<option>허니 우드</option><option>민트 가든</option><option>라벤더</option></select>' +
       ["plants", "rug", "cat"]
         .map(
           (k, j) =>
@@ -1052,7 +1126,7 @@ $("#edit").onclick = () => {
             "</label>",
         )
         .join("") +
-      '<label><input type="checkbox" id="table"> 회의 테이블</label><label>회의 구역 위치<select id="tableX"><option value="-2">왼쪽</option><option value="0">가운데</option><option value="2">오른쪽</option></select></label><label>러그 색상 <input type="color" id="rugColor"></label><button id="apply" class="primary">적용하기</button>',
+      '<label><input type="checkbox" id="table"> 회의 테이블</label><label>회의 구역 위치<select id="tableX">' + selectFace + '<option value="-2">왼쪽</option><option value="0">가운데</option><option value="2">오른쪽</option></select></label><label>러그 색상 <input type="color" id="rugColor"></label><button id="apply" class="primary">적용하기</button>',
   );
   $("#table").checked = prefs.table;
   $("#tableX").value = prefs.tableX;
@@ -1089,7 +1163,7 @@ document.onclick = (e) => {
       modal.close();
       return enterProject(s.Workspace, noticeFloor(s), false, undefined, s);
     }
-    if (s && !s.OrcaOnly && isThread(s.ID)) return goSession(s);
+    if (s && canOpen(s)) return goSession(s);
     if (s) return openNotice(s);
   }
   if (b?.dataset.statusProject) {
@@ -1107,7 +1181,8 @@ function filterRoom(v) {
   pausedCharacter = null;
   if (list && (v === questionRoom || v === readingRoom)) {
     const target = sessions.find(s => v === questionRoom ? s.Status === questionRoom : s.Unread);
-    if (target) return visit(target);
+    if (target) return enterProject(target.Workspace, assignedFloor(target), false, undefined,
+      {ID: target.ID, Kind: v});
   }
   const shiftRoom = specialRoom() || v === questionRoom || v === readingRoom;
   filter = v;
@@ -1126,7 +1201,7 @@ $("#scene").onclick = (e) => {
     const [x, y] = positions()[i];
     if (filter === questionRoom && Math.hypot(px-x-27, py-y+37) <= 13) return visit(s);
     if (Math.abs(x-px) < 48 && py > y-59 && py < y+24)
-      return away(s) ? visit(s) : selectCharacter(s);
+      return clickCharacter(s, e.ctrlKey);
   }
   selectCharacter(null);
 };
@@ -1469,11 +1544,11 @@ $("#auto").onclick = async () => {
     .join("");
   dialog(
     "자동 협업",
-    '<div id="autoState">확인 중</div><button id="off" hidden>자동 협업 중지</button><div id="setupAuto" hidden><label>인계를 보내는 세션<select id="sender">' +
+    '<div id="autoState">확인 중</div><button id="off" hidden>자동 협업 중지</button><div id="setupAuto" hidden><label>인계를 보내는 세션<select id="sender">' + selectFace +
       options +
-      '</select></label><label>업무를 맡을 세션<select id="receiver">' +
+      '</select></label><label>업무를 맡을 세션<select id="receiver">' + selectFace +
       options +
-      '</select></label><label>업무 선택<select id="job"><option value="local">편집 경로 비교 · AI 사용 없음</option>' +
+      '</select></label><label>업무 선택<select id="job">' + selectFace + '<option value="local">편집 경로 비교 · AI 사용 없음</option>' +
       '</select></label><p id="jobHelp"></p><button class="primary" id="on">선택한 방향으로 시작</button></div><p>한 방향으로 30분 동안 최대 3건을 처리합니다. 새 인계만 받으며 같은 요청 번호는 한 번만 처리합니다. 일반 대화와 답장은 실행하지 않습니다.</p><button class="primary" id="goMail">세션 대화 열기</button>',
   );
   const a = $("#sender"),
@@ -1533,11 +1608,11 @@ $("#chat").onclick = () => {
     "세션 대화",
     all.length < 2
       ? "<p>두 개 이상의 세션이 필요합니다.</p>"
-      : '<label>보내는 쪽<select id="from">' +
+      : '<label>보내는 쪽<select id="from">' + selectFace +
           opts +
-          '</select></label><label>받는 쪽<select id="to">' +
+          '</select></label><label>받는 쪽<select id="to">' + selectFace +
           opts +
-          '</select></label><div id="thread"></div><select aria-label="메시지 종류" id="kind"><option value="">대화</option><option>인계</option><option>확인</option><option>결과</option></select><input id="ticket" maxlength="16" placeholder="요청 번호"><textarea id="body" maxlength="1950" placeholder="메시지를 입력하세요"></textarea><button class="primary" id="send">보내기</button><p>' +
+          '</select></label><div id="thread"></div><select aria-label="메시지 종류" id="kind">' + selectFace + '<option value="">대화</option><option>인계</option><option>확인</option><option>결과</option></select><input id="ticket" maxlength="16" placeholder="요청 번호"><textarea id="body" maxlength="1950" placeholder="메시지를 입력하세요"></textarea><button class="primary" id="send">보내기</button><p>' +
           "자동 협업을 켠 방향의 새 인계만 자동 처리합니다. 그 외 대화는 로컬 메시지함에서 확인합니다." +
           "</p>",
   );
@@ -1774,7 +1849,7 @@ $("#moveRoom").onclick = () => {
   });
   dialog("프로젝트 방 위치 변경",
     '<p>' + esc(projectNames[selectedProject]) + ' 프로젝트가 이동할 방을 골라 주세요.</p>' +
-    '<select aria-label="이동할 방" id="moveTo">' + options.join("") + '</select>' +
+    '<select aria-label="이동할 방" id="moveTo">' + selectFace + options.join("") + '</select>' +
     '<p>다른 프로젝트가 있으면 서로 자리를 바꿔요. 휴면 방은 직접 철거한 뒤에만 자리를 쓸 수 있어요.</p>' +
     '<button id="confirmRoom" class="primary" disabled>위치 변경</button>');
   const move = $("#confirmRoom"), select = $("#moveTo");

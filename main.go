@@ -313,7 +313,7 @@ func (s Session) letterToken() string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(s.completion+"\x00"+s.readRevision)))
 }
 
-func (state *codexReceipts) markRead(w http.ResponseWriter, r *http.Request, home, dir string, items []Session) {
+func (state *codexReceipts) markRead(w http.ResponseWriter, r *http.Request, home, dir string, items []Session, mu *sync.Mutex) {
 	var req struct{ ID, Unread string }
 	if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" ||
 		json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&req) != nil || req.Unread == "" {
@@ -327,11 +327,19 @@ func (state *codexReceipts) markRead(w http.ResponseWriter, r *http.Request, hom
 				return
 			}
 			if s.readRevision != "" {
-				status := updateCodexRead(r.Context(), home, s.ID, s.readRevision)
+				// A second tab switch must not wait for the Codex subprocess.
+				// The provider compares the captured revision atomically.
+				status := func() int {
+					mu.Unlock()
+					defer mu.Lock()
+					return updateCodexRead(r.Context(), home, s.ID, s.readRevision)
+				}()
 				if status == http.StatusNoContent {
 					// A subsequent poll may encounter a busy SQLite file. Do not
 					// bring this exact letter back while using our last snapshot.
-					state.snapshot[s.completion] = "hidden"
+					if state.snapshot[s.completion] == s.readRevision {
+						state.snapshot[s.completion] = "hidden"
+					}
 					w.Header().Set("X-Baby-Read", "codex")
 				}
 				w.WriteHeader(status)
@@ -533,6 +541,7 @@ func main() {
 	store := filepath.Join(config, "BabyOfficeLocal", fmt.Sprintf("%x", keyHome[:12]))
 	mailDir = filepath.Join(store, "messages")
 	bridge := newOrca(store)
+	targetFile := filepath.Join(store, "conversation-app")
 	startRoom := filepath.Join(store, "lounge-start")
 	if len(os.Args) == 2 && os.Args[1] == "--lounge" {
 		if os.MkdirAll(store, 0700) != nil || os.WriteFile(startRoom, []byte("1"), 0600) != nil {
@@ -549,6 +558,9 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	if conversationApp(targetFile, bridge.enabled) == "orca" {
+		go warmOrca()
 	}
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
@@ -602,6 +614,16 @@ func main() {
 			return
 		}
 		switch endpoint {
+		case "conversation-app":
+			if runtime.GOOS != "windows" {
+				w.WriteHeader(404)
+				return
+			}
+			saveConversationApp(w, r, targetFile)
+			if conversationApp(targetFile, false) == "orca" {
+				go warmOrca()
+			}
+			return
 		case "lounge-start":
 			if r.Method != "POST" || r.Header.Get("Content-Type") != "application/json" {
 				w.WriteHeader(400)
@@ -648,9 +670,11 @@ func main() {
 			}
 			json.NewEncoder(w).Encode(struct {
 				directory
-				Orca        orcaReport
-				LoungeStart bool
-			}{d, report, pinErr == nil})
+				Orca            orcaReport
+				ConversationApp string
+				CanFocusOrca    bool
+				LoungeStart     bool
+			}{d, report, conversationApp(targetFile, report.Enabled), runtime.GOOS == "windows", pinErr == nil})
 			return
 		}
 		if endpoint == "projects" {
@@ -689,7 +713,7 @@ func main() {
 		receipts := filepath.Join(store, workspace, "receipts")
 		switch endpoint {
 		case "mark-read":
-			readState.markRead(w, r, home, receipts, items)
+			readState.markRead(w, r, home, receipts, items, &mu)
 		case "reply-preview":
 			serveReply(w, r, receipts, items)
 		case "automation":
@@ -700,7 +724,14 @@ func main() {
 		case "messages":
 			serveMail(w, r, home, workspace, ids)
 		case "open-thread":
-			openThread(w, r, ids, launchThread)
+			if runtime.GOOS == "windows" && conversationApp(targetFile, report.Enabled) == "orca" {
+				// The snapshot is request-local. Let other requests proceed during UI automation.
+				mu.Unlock()
+				defer mu.Lock()
+				openOrcaThread(w, r, items, func(s Session) error { return focusOrca(r.Context(), s) })
+			} else {
+				openThread(w, r, ids, launchThread)
+			}
 		case "sessions":
 			for i, s := range items {
 				if unread(receipts, s) {

@@ -1,3 +1,5 @@
+const selectFace = typeof HTMLSelectedContentElement === "undefined" ? "" :
+  '<button type="button"><selectedcontent></selectedcontent></button>';
 let orcaInfo = { Enabled: false };
 
 function sourceLabel(s) {
@@ -39,6 +41,7 @@ function updateOrca() {
 }
 function connectionDialog() {
   dialog("세션 연결",
+    ($("#appPicker").hidden ? "" : appPickerMarkup()) +
     '<div class="orcaBox"><div class="top"><h3>Orca · 읽기 전용</h3><button id="toggleOrca" class="primary"></button></div>' +
     '<p id="orcaSummary" role="status"></p><div id="orcaRooms"></div></div>' +
     '<p>로컬 Orca의 에이전트와 작업 폴더를 약 15초마다 확인해요. 최근 7일 내 종료한 에이전트와 진행 중인 에이전트가 대상이에요. 메시지를 보내거나 계정을 전환하지 않아요.</p>' +
@@ -47,6 +50,7 @@ function connectionDialog() {
     '<details><summary>로컬 Codex 기록과 계정 구분</summary><p>최근 7일에 수정된 로그 최대 100개를 확인합니다. GPT 옆 코드는 로컬 로그의 계정 식별자를 변환한 값이에요. 계정 정보가 없으면 코드를 표시하지 않아요.</p>' +
     '<p>Windows에서 Codex 읽음 기록이 있는 편지는 양쪽 앱에 읽음 상태를 반영해요. 기록이 없는 편지는 Agentown에서만 처리해요. 프로젝트를 바꾸면 자동 협업이 중지됩니다.</p></details>');
   const toggle = $("#toggleOrca");
+  if ($("#conversationApp")) bindAppPicker();
   toggle.onclick = async () => {
     const enabled = toggle.dataset.action === "on";
     toggle.disabled = true;
@@ -70,3 +74,33 @@ function connectionDialog() {
   };
   updateOrca();
 }
+
+let conversationApp = "gpt";
+function appName() { return conversationApp === "orca" ? "Orca" : "GPT"; }
+function canOpen(s) {
+  return s.OrcaOnly ? conversationApp === "orca" : isThread(s.ID);
+}
+function appPickerMarkup() {
+  return '<label>대화 열기 앱<select id="conversationApp">' + selectFace + '<option value="orca">Orca</option><option value="gpt">GPT</option></select></label>' +
+    '<p>Orca를 선택하면 캐릭터나 이름표를 눌러 열린 대화 탭으로 이동해요. GPT를 선택하면 이름표로 Codex 앱을 열어요.</p>' +
+    '<button class="primary" id="saveApp">저장</button><p role="status" id="appResult"></p>';
+}
+function bindAppPicker() {
+  const select = $("#conversationApp"), save = $("#saveApp");
+  select.value = conversationApp;
+  save.onclick = async () => {
+    save.disabled = select.disabled = true;
+    try {
+      const r = await api("conversation-app", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(select.value)});
+      if (!r.ok) throw Error();
+      location.reload();
+    } catch {
+      save.disabled = select.disabled = false;
+      $("#appResult").textContent = "설정을 저장하지 못했어요. 다시 시도해 주세요.";
+    }
+  };
+}
+document.querySelector("#appPicker").onclick = () => {
+  dialog("대화 열기 앱", appPickerMarkup());
+  bindAppPicker();
+};

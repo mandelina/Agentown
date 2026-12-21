@@ -308,8 +308,7 @@ dialog {
 dialog::backdrop {
   background: #201b345c;
 }
-dialog input:not([type="checkbox"]),
-select {
+dialog input:not([type="checkbox"]) {
   width: 100%;
   padding: 10px;
   border: 1px solid #d8d7e3;
@@ -448,18 +447,8 @@ canvas:not(#logo) {
   image-rendering: auto;
 }
 .roomSelectors {display:grid;grid-template-columns:minmax(0,1fr) 136px;gap:8px}
-#roomFilter {font-size:13px;padding:8px}
-#project,#roomFilter {
-  font: inherit;
-  font-weight: bold;
-  border: 1px solid #e8e3f2;
-  border-radius: 10px;
-  background: #faf9ff;
-  padding: 12px;
-  width: 100%;
-  color: #6952b0;
-  opacity: 1;
-}
+#project, #roomFilter {font-weight:700; margin-block:6px 12px}
+#roomFilter {font-size:13px}
 .pick {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -1094,7 +1083,7 @@ dialog:has(#orcaSummary) {width:min(540px,94vw)}
 }
 
 #alerts #boardButton {background:#eee9ff;color:#5a40b3}
-.noticeBoard select {max-width:49%;border:1px solid #ded9ef;border-radius:10px;padding:7px;background:white;font:inherit;font-size:13px;color:inherit}
+.noticeBoard select {max-width:49%;font-size:13px;margin:0}
 .noticeTabs,.projectShortcuts {display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
 .noticeTabs button,.projectShortcuts button,#backToBoard {background:#f3f1fa;color:#554c74;border-radius:11px;padding:8px 10px;font-size:13px}
 .noticeTabs button {flex:1;padding:7px 3px;white-space:nowrap}
@@ -1358,3 +1347,130 @@ section[data-room="sleep"] {background:radial-gradient(ellipse at 50% 54%,#fff5d
 #retireRoom,#retireConfirm {background:#fff0f3;color:#a63456;border:1px solid #f4cbd6}
 #retireRoom {width:100%;margin-top:10px}
 #retireRoom:hover,#retireConfirm:hover {background:#fadce4}
+
+/* Shared controls for the office, notice board and settings dialogs. */
+select {
+  --plum: #6546aa;
+  min-width: 0;
+  width: 100%;
+  min-height: 40px;
+  margin: 6px 0 12px;
+  padding: 9px 12px;
+  border: 1px solid #d8ceef;
+  border-radius: 14px;
+  color: #503b81;
+  font-weight: 600;
+  background-color: #faf8ff;
+  box-shadow: 0 2px 0 #ede8f9;
+  cursor: pointer;
+  text-overflow: ellipsis;
+  transition: background-color .15s, border-color .15s, box-shadow .15s;
+}
+select:hover:enabled {background-color:#f4efff;border-color:#ad93e9}
+select:focus-visible, select:open {
+  outline: 2px solid #7851ca;
+  outline-offset: 2px;
+  background-color: white;
+}
+select:disabled {opacity:.62; cursor:default;box-shadow:none}
+.noticeBoard select {min-height:34px;padding:6px 9px;border-radius:12px}
+@supports (appearance: base-select) and selector(select::picker(select)) {
+  select, select::picker(select) {appearance:base-select}
+  select {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 20px;
+    align-items: center;
+    column-gap: 7px;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  select::picker-icon {
+    content: "";
+    width: 20px;
+    height: 20px;
+    flex: none;
+    margin-inline-start: auto;
+    border-radius: 50%;
+    background:
+      linear-gradient(45deg,transparent 37%,var(--plum) 38% 63%,transparent 64%) 5px 8px / 6px 6px no-repeat,
+      linear-gradient(-45deg,transparent 37%,var(--plum) 38% 63%,transparent 64%) 9px 8px / 6px 6px no-repeat,
+      #eae1ff;
+    transition: transform .16s ease-out;
+  }
+  select:open::picker-icon {transform:rotate(180deg);background-color:#e2d5ff}
+  select::picker(select) {
+    margin-block: 6px;
+    padding: 5px;
+    border: 1px solid #d9cef3;
+    border-radius: 16px;
+    background: #fff;
+    color: #443568;
+    box-shadow: 0 6px 22px #37226424, 0 2px 4px #593e8712;
+    width: anchor-size(width);
+    min-width: min(185px, calc(100vw - 20px));
+    scrollbar-width: thin;
+    scrollbar-color: #9578c8 #f3effb;
+    max-height: min(320px,45dvh);
+    max-width: calc(100vw - 20px);
+    overscroll-behavior: contain;
+    overflow-y: auto;
+  }
+  select option {
+    padding: 9px 11px;
+    min-height: 36px;
+    border-radius: 10px;
+    gap: 8px;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+  select option:checked {color:#573599;background:#eee7ff;font-weight:700}
+  select option:enabled:hover {background:#fcebf4;color:#793758}
+  select option:focus-visible {outline:2px solid #805cce;outline-offset:-2px}
+  select option::checkmark {order:1;margin-left:auto;color:#6840b7;font-weight:800}
+  select option:disabled {color:#898197}
+}
+@media (forced-colors: none) {
+  ::-webkit-scrollbar {width:13px;height:13px}
+  ::-webkit-scrollbar-track {
+    border:3px solid transparent;
+    border-radius:20px;
+    background:#f3effb;
+    background-clip:padding-box;
+  }
+  ::-webkit-scrollbar-thumb {
+    min-height:32px;
+    min-width:32px;
+    border:3px solid transparent;
+    border-radius:20px;
+    background:#9578c8;
+    background-clip:padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {background-color:#8969c9}
+  ::-webkit-scrollbar-thumb:active {background-color:#6845af}
+  ::-webkit-scrollbar-corner {background:transparent}
+  @supports not selector(::-webkit-scrollbar) {
+    * {scrollbar-color:#9578c8 #f3effb;scrollbar-width:thin}
+  }
+}
+@media (prefers-reduced-motion:reduce) {
+  select, select::picker-icon {transition:none}
+}
+@supports (appearance: base-select) {
+  select > button {
+    display:block;
+    padding:0;
+    min-width:0;
+    width:100%;
+    text-align:start;
+    background:none;
+    font:inherit;
+  }
+  select selectedcontent {
+    display:block;
+    overflow:hidden;
+    white-space:nowrap;
+    text-overflow:ellipsis;
+  }
+}

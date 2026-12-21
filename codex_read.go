@@ -8,10 +8,40 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 )
+
+func readCLI() string {
+	if exe := os.Getenv("CODEX_APP_RUNTIME_CLI_PATH"); localPath(exe) && strings.EqualFold(filepath.Base(exe), "codex.exe") {
+		if fi, err := os.Stat(exe); err == nil && fi.Mode().IsRegular() {
+			return exe
+		}
+	}
+	if exe, err := exec.LookPath("codex.exe"); err == nil && localPath(exe) {
+		return exe
+	}
+	if runtime.GOOS != "windows" || !localPath(os.Getenv("LOCALAPPDATA")) {
+		return ""
+	}
+	// Desktop installs keep versioned runtimes outside PATH.
+	root := filepath.Join(os.Getenv("LOCALAPPDATA"), "OpenAI", "Codex", "bin")
+	entries, _ := os.ReadDir(root)
+	var newest time.Time
+	var selected string
+	for _, entry := range entries {
+		if !entry.IsDir() || len(entry.Name()) != 16 || strings.Trim(entry.Name(), "0123456789abcdef") != "" {
+			continue
+		}
+		file := filepath.Join(root, entry.Name(), "codex.exe")
+		if fi, err := os.Lstat(file); err == nil && fi.Mode().IsRegular() && fi.ModTime().After(newest) {
+			newest, selected = fi.ModTime(), file
+		}
+	}
+	return selected
+}
 
 // Use a private stdio server. Never reuse a live thread, submit a turn, or
 // write the Codex database directly. Only the displayed revision may be read.
@@ -20,13 +50,9 @@ func updateCodexRead(parent context.Context, home, id, revision string) int {
 	if !localPath(home) || !threadID.MatchString(id) || revision == "" {
 		return failed
 	}
-	exe := os.Getenv("CODEX_APP_RUNTIME_CLI_PATH")
-	if !localPath(exe) || !strings.EqualFold(filepath.Base(exe), "codex.exe") {
-		var err error
-		exe, err = exec.LookPath("codex.exe")
-		if err != nil || !localPath(exe) {
-			return failed
-		}
+	exe := readCLI()
+	if exe == "" {
+		return failed
 	}
 	ctx, cancel := context.WithTimeout(parent, 7*time.Second)
 	defer cancel()
